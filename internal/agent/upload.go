@@ -164,11 +164,17 @@ func detectBackup(p, kind, engine string) (string, error) {
 		}
 		return "", userErr("a database backup must be a .sql, .sql.gz or PostgreSQL .dump file")
 	case "full":
-		tr := tar.NewReader(io.MultiReader(bytes.NewReader(head), f))
-		if h, err := tr.Next(); err == nil && strings.TrimPrefix(h.Name, "./") == "manifest.json" {
-			return ".tar", nil
+		r, c, err := openFull(p)
+		if err == nil {
+			defer c.Close()
+			if h, err := tar.NewReader(r).Next(); err == nil && strings.TrimPrefix(h.Name, "./") == "manifest.json" {
+				if isGzip {
+					return ".tar.gz", nil
+				}
+				return ".tar", nil
+			}
 		}
-		return "", userErr("this is not a KitePanel full server backup (server_*.tar)")
+		return "", userErr("this is not a KitePanel full server backup (server_*.tar.gz)")
 	}
 	return "", userErr("invalid backup kind")
 }

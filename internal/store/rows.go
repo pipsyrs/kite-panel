@@ -9,7 +9,8 @@ import (
 
 // Rows of these tables travel in full server backups, so a deleted website or database
 // comes back in the panel when its files are restored.
-var rowTables = map[string]bool{"sites": true, "databases": true, "crons": true, "ftp_accounts": true, "backup_schedules": true}
+var rowTables = map[string]bool{"sites": true, "databases": true, "crons": true, "ftp_accounts": true, "backup_schedules": true,
+	"mail_domains": true, "mailboxes": true, "mail_aliases": true}
 
 // ExportRows returns every column of every row of table, by id.
 func (s *Store) ExportRows(ctx context.Context, table string) (map[string]map[string]any, error) {

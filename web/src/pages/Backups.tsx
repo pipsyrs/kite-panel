@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Archive, Boxes, CalendarClock, Database as DbIcon, Download, Globe, History, Pencil, Play, Plus, Server, Trash2, Upload } from 'lucide-react'
 import { api, ensureSudo, errorMessage } from '../lib/api'
+import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { OffsiteTab } from '../components/offsite'
@@ -115,7 +116,7 @@ function FormatPicker({ value, onChange, idPrefix }: { value: string; onChange: 
 }
 
 const uploadChunk = 2 << 20
-const uploadAccept: Record<Kind, string> = { full: '.tar', site: '.tar.gz,.tgz,.zip', database: '.sql,.gz,.dump', panel: '.tar.gz,.gz' }
+const uploadAccept: Record<Kind, string> = { full: '.tar.gz,.tgz,.tar', site: '.tar.gz,.tgz,.zip', database: '.sql,.gz,.dump', panel: '.tar.gz,.gz' }
 
 function randomID() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
@@ -196,7 +197,7 @@ function UploadBackup({ data, onClose, onDone }: { data: BackupData; onClose: ()
             </div>
           </div>
         )}
-        {kind === 'full' && <p className="text-xs text-muted">{t('Large files upload faster from the old server with: rsync -avP server_*.tar root@NEW-SERVER:{root}/full/server/', { root: data.root })}</p>}
+        {kind === 'full' && <p className="text-xs text-muted">{t('Large files upload faster from the old server with: rsync -avP server_*.tar.gz root@NEW-SERVER:{root}/full/server/', { root: data.root })}</p>}
       </div>
     </Modal>
   )
@@ -205,7 +206,7 @@ function UploadBackup({ data, onClose, onDone }: { data: BackupData; onClose: ()
 function uploadHint(kind: Kind) {
   switch (kind) {
     case 'full':
-      return tt('A full server backup made by KitePanel (server_*.tar).')
+      return tt('A full server backup made by KitePanel (server_*.tar.gz).')
     case 'site':
       return tt('A .tar.gz or .zip archive: a KitePanel website backup, or website files from another host (restore those into the document root).')
     case 'database':
@@ -511,7 +512,7 @@ export default function Backups() {
           )}
           {data.backups.some((b) => noTarget(b.kind)) && (
             <p className="border-t border-border px-5 py-3 text-xs text-muted">
-              {t('To restore panel data, stop the panel and run')} <span className="font-mono">{t('kitepanel restore <file>')}</span> {t('on the server. A full server backup (')}<span className="font-mono">server_*.tar</span>{t(') works too.')}
+              {t('To restore panel data only, run this on the server. A full server backup works too.')} <span className="font-mono">{t('kitepanel restore <file>')}</span>
             </p>
           )}
         </Card>
@@ -710,15 +711,19 @@ export default function Backups() {
 
 const fullParts = [
   { id: 'sites', label: 'Website files', hint: 'Each website folder is replaced, extracted as the website\'s own user.' },
-  { id: 'databases', label: 'Databases', hint: 'Missing databases and their users are created again; existing tables are replaced.' },
-  { id: 'configs', label: 'Server configs', hint: 'Nginx and PHP-FPM site configs, SSL certificates, cron, app services, SSH/FTP/Fail2ban/firewall rules.' },
+  { id: 'databases', label: 'Databases', hint: 'Missing databases and their users are created again; existing ones get exactly the contents of the backup.' },
+  { id: 'mail', label: 'Mail', hint: 'Mail domains, mailboxes with their mail, forwarders and DKIM keys, when the backup has them.' },
+  { id: 'configs', label: 'Server configs', hint: 'Nginx and PHP-FPM site configs, App Store settings, SSL certificates, cron, app services, SSH/FTP/Fail2ban/firewall rules.' },
+  { id: 'panel', label: 'Panel data', hint: 'Users, settings, websites list and history of the panel. It restarts, and everyone signs in again with the users and passwords of the backup.' },
 ] as const
 
 /** Restores chosen parts of a full server backup; asks the user to type RESTORE first. */
 function FullRestore({ backup, onClose, onStarted }: { backup: BackupFile; onClose: () => void; onStarted: (j: Job) => void }) {
   const t = useT()
   const toast = useToast()
-  const [parts, setParts] = useState<string[]>(fullParts.map((p) => p.id))
+  const { me } = useAuth()
+  const choices = fullParts.filter((p) => p.id !== 'panel' || me?.user.role === 'owner')
+  const [parts, setParts] = useState<string[]>(choices.map((p) => p.id))
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -757,7 +762,7 @@ function FullRestore({ backup, onClose, onStarted }: { backup: BackupFile; onClo
         <Alert tone="warn">{t('Current files, tables and configs are overwritten. Make a fresh full backup first if you might need them.')}</Alert>
         <fieldset className="space-y-1">
           <legend className="mb-1 text-[13px] font-medium text-fg">{t('What to restore')}</legend>
-          {fullParts.map((p) => (
+          {choices.map((p) => (
             <Checkbox
               key={p.id}
               label={tt(p.label)}
@@ -768,8 +773,7 @@ function FullRestore({ backup, onClose, onStarted }: { backup: BackupFile; onClo
           ))}
         </fieldset>
         <p className="text-xs text-muted">
-          {t('Panel data (users, settings, records) is in the archive too. On a new server, restore it first from the shell: stop the panel and run')}{' '}
-          <span className="font-mono">{t('kitepanel restore')} {backup.path ?? backup.file}</span>{t(', then start the panel and restart the agent (systemctl start kitepanel && systemctl restart kite-agent). This server keeps its own agent connected. FTP passwords are not stored, so set them again afterwards.')}
+          {t('The backup is checked first; a damaged one changes nothing. FTP passwords are not stored, so set them again when the logins are new here.')}
         </p>
         <Field label={t('Type "RESTORE" to confirm')} htmlFor="full-confirm">
           <Input id="full-confirm" autoComplete="off" value={confirm} onChange={(e) => setConfirm(e.target.value)} />

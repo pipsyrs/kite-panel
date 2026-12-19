@@ -10,7 +10,7 @@ import { jobDone, useLive } from '../lib/live'
 import { useRealtime, useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import type { Catalog, Cron, Database, InstalledApp, MonitorSummary, Server, Site } from '../lib/types'
 import { dateTime } from '../lib/format'
-import { Monitoring } from '../components/monitoring'
+import { MetricCards, Monitoring } from '../components/monitoring'
 import { AppLogo } from '../components/applogo'
 import { SiteStatus, SSLBadge, siteTypeLabel } from './Websites'
 import { Alert, Badge, buttonClass, Card, CardHeader, IconButton, Loading, PageHeader, StatusDot, useToast } from '../components/ui'
@@ -180,7 +180,7 @@ function WebsitesCard({ sites }: { sites: Site[] }) {
 }
 
 /** Open alerts, website uptime and certificates that expire soon. */
-function HealthCard() {
+function OverviewCard() {
   const t = useT()
   const { data, reload } = useApi<MonitorSummary>('/monitor/summary')
   useLive(reload, { every: 60_000, on: (e) => e.type === 'alert' || e.type === 'uptime', minGap: 5000 })
@@ -189,7 +189,7 @@ function HealthCard() {
   return (
     <Card className="mb-6">
       <CardHeader
-        title={t('Health')}
+        title={t('Overview')}
         description={clear ? t('No open alerts.') : t('Open alerts that need attention: {n}.', { n: data.alerts_total })}
         actions={
           <Link to="/monitoring" className={buttonClass('secondary', 'sm')}>
@@ -285,15 +285,18 @@ export default function Dashboard() {
           </div>
         }
       />
-      {can('apps.manage') && <GettingStarted server={s} />}
+      <div className="mb-6">
+        <MetricCards server={s} />
+      </div>
       <div className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Tile to="/websites" icon={<Globe className="size-4" />} label={t('Websites')} value={sites.data?.length ?? '–'} sub={sslSoon ? t('{n} certificate(s) expiring soon', { n: sslSoon }) : t('{n} with SSL', { n: (sites.data ?? []).filter((x) => x.ssl).length })} />
         <Tile to="/databases" icon={<DbIcon className="size-4" />} label={t('Databases')} value={dbs.data?.databases.length ?? '–'} />
         <Tile to="/cron" icon={<Clock className="size-4" />} label={t('Cron jobs')} value={crons.data?.length ?? '–'} sub={t('{n} enabled', { n: (crons.data ?? []).filter((c) => c.enabled).length })} />
         <Tile to="/apps" icon={<Package className="size-4" />} label={t('Services running')} value={services.length ? `${running}/${services.length}` : '–'} sub={t('{n} apps installed', { n: s.apps.length })} />
       </div>
-      <HealthCard />
-      <Monitoring server={s} />
+      <OverviewCard />
+      {can('apps.manage') && <GettingStarted server={s} />}
+      <Monitoring />
       <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-2">
         <SoftwareCard server={s} manage={can('apps.manage')} />
         <WebsitesCard sites={sites.data ?? []} />

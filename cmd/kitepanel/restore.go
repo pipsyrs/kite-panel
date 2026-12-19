@@ -17,6 +17,7 @@ import (
 
 	"github.com/kitepanel/kitepanel/internal/config"
 	"github.com/kitepanel/kitepanel/internal/secure"
+	"github.com/kitepanel/kitepanel/internal/spec"
 	"github.com/kitepanel/kitepanel/internal/store"
 )
 
@@ -24,7 +25,7 @@ import (
 // stopped; the current files are kept as *.before-restore-<time>.
 func restorePanel(args []string) error {
 	if len(args) < 1 || args[0] == "" || args[0][0] == '-' {
-		return errors.New("usage: kitepanel restore <panel_YYYYmmdd-HHMMSS.tar.gz | server_YYYYmmdd-HHMMSS.tar> [-data DIR]")
+		return errors.New("usage: kitepanel restore <panel_YYYYmmdd-HHMMSS.tar.gz | server_YYYYmmdd-HHMMSS.tar.gz> [-data DIR]")
 	}
 	file := args[0]
 	cfg, err := config.Load(args[1:])
@@ -175,9 +176,16 @@ func extractPanelBackup(file, dir string) error {
 		return err
 	}
 	defer f.Close()
-	if strings.HasSuffix(file, ".tar") {
+	base := filepath.Base(file)
+	if strings.HasSuffix(base, ".tar") || strings.HasPrefix(base, spec.FullBackupName+"_") {
 		// A full server backup carries the panel backup at panel/panel_*.tar.gz.
-		outer := tar.NewReader(f)
+		var r io.Reader = f
+		if strings.HasSuffix(base, ".gz") {
+			if r, err = gzip.NewReader(f); err != nil {
+				return errors.New("not a full backup (gzip)")
+			}
+		}
+		outer := tar.NewReader(r)
 		for {
 			h, err := outer.Next()
 			if err != nil {

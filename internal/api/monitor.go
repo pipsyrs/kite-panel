@@ -587,6 +587,15 @@ func (s *Server) noteBackupFailed(ctx context.Context, title, errMsg string) {
 		Message: "The backup did not finish: " + truncate(errMsg, 500)}, 0)
 }
 
+// noteBackupIncomplete warns about a backup that was written without some of its parts.
+func (s *Server) noteBackupIncomplete(ctx context.Context, title, errMsg string) {
+	if !s.alertRules(ctx).Backup {
+		return
+	}
+	s.event(ctx, store.Alert{Rule: "backup", Key: "backup:" + title, Level: "warning", Title: "Backup incomplete: " + title,
+		Message: truncate(errMsg, 500)}, 0)
+}
+
 func (s *Server) noteUpdate(ctx context.Context, version string) {
 	if !s.alertRules(ctx).Update {
 		return

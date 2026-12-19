@@ -97,8 +97,10 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) {
 	var out struct {
 		Sites     []spec.FullSite `json:"sites"`
 		Databases []spec.FullDB   `json:"databases"`
+		Mail      *spec.FullMail  `json:"mail"`
+		Panel     bool            `json:"panel"` // its whole database comes back in a moment
 	}
-	if json.Unmarshal(data, &out) != nil {
+	if json.Unmarshal(data, &out) != nil || out.Panel {
 		return
 	}
 	added, cronChanged := 0, false
@@ -206,6 +208,7 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) {
 			s.importSchedules(ctx, "database", id, scheds)
 		}
 	}
+	s.mailRestored(ctx, out.Mail)
 	if added > 0 {
 		slog.Info("full restore: re-added to the panel", "count", added)
 	}

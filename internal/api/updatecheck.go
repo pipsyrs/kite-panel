@@ -11,8 +11,13 @@ import (
 	"github.com/kitepanel/kitepanel/internal/updater"
 )
 
-// updateCheckEvery is how often the panel asks GitHub for a new release.
-const updateCheckEvery = 15 * time.Minute
+const (
+	// updateCheckEvery is how often the panel asks GitHub's API, which allows 60 requests an hour.
+	updateCheckEvery = 15 * time.Minute
+	// updatePeekEvery is how often it looks at the address of the newest release, which is not
+	// counted there: a new release shows up within this time.
+	updatePeekEvery = 2 * time.Minute
+)
 
 // updateCache keeps the latest release per process, so a restarted panel checks again at once
 // and never shows an update it has just installed.
@@ -64,16 +69,38 @@ func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.updateInfo(rel))
 }
 
-// watchUpdates checks for a new release shortly after start and then every updateCheckEvery.
+// watchUpdates looks for a new release shortly after start and then every updatePeekEvery.
 func (s *Server) watchUpdates(ctx context.Context) {
-	for wait := 20 * time.Second; ; wait = updateCheckEvery {
+	for wait := 20 * time.Second; ; wait = updatePeekEvery {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
 		cctx, cancel := context.WithTimeout(ctx, time.Minute)
-		_, _ = s.latestRelease(cctx, true)
+		s.peekRelease(cctx)
 		cancel()
 	}
+}
+
+// peekRelease asks the API when its answer is old, or as soon as a newer release is out.
+func (s *Server) peekRelease(ctx context.Context) {
+	c := &s.updates
+	c.mu.Lock()
+	age, known := time.Since(c.checkedAt), s.version
+	if c.checkedAt.IsZero() {
+		age = updateCheckEvery
+	}
+	if c.rel != nil && updater.Compare(c.rel.Version, known) > 0 {
+		known = c.rel.Version
+	}
+	c.mu.Unlock()
+	if age < updateCheckEvery {
+		v, err := s.updater.NewestTag(ctx)
+		// A release whose files are still being uploaded is not offered yet: ask less often.
+		if err != nil || updater.Compare(v, known) <= 0 || age < 2*updatePeekEvery {
+			return
+		}
+	}
+	_, _ = s.latestRelease(ctx, true)
 }

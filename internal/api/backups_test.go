@@ -82,7 +82,7 @@ func TestPanelBackupSchedule(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		os.WriteFile(filepath.Join(dir, "backups", "panel_2020010"+string(rune('1'+i))+"-000000.tar.gz"), nil, 0o600)
 	}
-	if _, err := s.panelBackup(ctx, 2); err != nil {
+	if _, err := s.startBackup(ctx, nil, "panel", "", 2, ""); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(s.listPanelBackups()); n != 2 {

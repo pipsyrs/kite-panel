@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { smoothPath } from '../lib/curve'
 import { tt, useT } from '../lib/i18n'
 
-// Lightweight SVG charts (no chart library): one y-axis per chart, 2px lines,
+// Lightweight SVG charts (no chart library): one y-axis per chart, smooth 2px lines,
 // hairline grid, crosshair + tooltip on hover, legend with live values for 2+ series.
 
 export interface Series {
@@ -34,6 +35,63 @@ function niceMax(v: number): number {
   return nice * exp
 }
 
+interface Scale {
+  t0: number
+  span: number
+  max: number
+  iw: number
+  ih: number
+}
+
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/**
+ * Glides a chart from its previous scale to the new one instead of jumping. The new drawing is
+ * moved to where the old one was and slides home, on the compositor: no React render per frame.
+ * A live chart takes as long as its samples are apart, so it scrolls without stopping.
+ */
+function useGlide(scale: Scale, pad: { l: number; t: number }, live: boolean, points: Point[]) {
+  const lines = useRef<SVGGElement>(null)
+  const dots = useRef<SVGGElement>(null)
+  const prev = useRef<{ scale: Scale; points: Point[]; at: number; dots: [number, number][] } | null>(null)
+  useLayoutEffect(() => {
+    const g = lines.current
+    const p = prev.current
+    const pos = [...(dots.current?.children ?? [])].map((c): [number, number] => [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))])
+    if (p && p.points === points && p.scale.iw === scale.iw && p.scale.ih === scale.ih) {
+      p.dots = pos.length ? pos : p.dots // back from a hover
+      return
+    }
+    const at = performance.now()
+    prev.current = { scale, points, at, dots: pos }
+    if (!g || !p || points.length < 2 || p.points.length < 2 || still()) return
+    const o = p.scale
+    const a = scale.span / o.span
+    const d = scale.max / o.max
+    const shift = (scale.t0 - o.t0) / o.span
+    // Another time range or a resize is a different picture, not a movement.
+    if (o.iw !== scale.iw || o.ih !== scale.ih || a < 0.5 || a > 2 || Math.abs(shift) > 0.5) {
+      g.getAnimations().forEach((x) => x.cancel())
+      return
+    }
+    const base = pad.t + scale.ih
+    const from = new DOMMatrix([a, 0, 0, d, pad.l + shift * scale.iw - a * pad.l, base * (1 - d)])
+    const now = new DOMMatrix(getComputedStyle(g).transform) // where a running glide is right now
+    const opts: KeyframeAnimationOptions = live ? { duration: Math.max(300, Math.min(3000, at - p.at)), easing: 'linear' } : { duration: 600, easing: 'ease-out' }
+    const start = now.multiply(from)
+    g.getAnimations().forEach((x) => x.cancel())
+    g.animate([{ transform: start.toString() }, { transform: 'none' }], opts)
+    ;[...(dots.current?.children ?? [])].forEach((c, i) => {
+      const was = p.dots[i]
+      if (!was) return
+      const cur = new DOMMatrix(getComputedStyle(c).transform)
+      c.getAnimations().forEach((x) => x.cancel())
+      c.animate([{ transform: `translate(${was[0] + cur.e - pos[i][0]}px, ${was[1] + cur.f - pos[i][1]}px)` }, { transform: 'none' }], opts)
+    })
+  })
+  return { lines, dots }
+}
+
 export function LineChart({
   title,
   series,
@@ -43,6 +101,7 @@ export function LineChart({
   xFormat,
   height = 200,
   area = true,
+  live = false,
 }: {
   title: string
   series: Series[]
@@ -52,6 +111,7 @@ export function LineChart({
   xFormat: (t: number) => string
   height?: number
   area?: boolean
+  live?: boolean // points arrive one by one: scroll steadily
 }) {
   const tr = useT()
   const [ref, width] = useWidth<HTMLDivElement>()
@@ -60,7 +120,8 @@ export function LineChart({
   const iw = Math.max(0, width - pad.l - pad.r)
   const ih = height - pad.t - pad.b
 
-  const { max, x, y } = useMemo(() => {
+  const clip = useId()
+  const { max, x, y, scale } = useMemo(() => {
     const dataMax = Math.max(0, ...points.flatMap((p) => p.v))
     const max = yMax ?? niceMax(dataMax * 1.1)
     const t0 = points[0]?.t ?? 0
@@ -68,6 +129,7 @@ export function LineChart({
     const span = Math.max(1, t1 - t0)
     return {
       max,
+      scale: { t0, span, max, iw, ih },
       x: (t: number) => pad.l + ((t - t0) / span) * iw,
       y: (v: number) => pad.t + ih - (Math.min(v, max) / max) * ih,
     }
@@ -81,7 +143,8 @@ export function LineChart({
     return [...idx].map((i) => points[i].t)
   }, [points, iw])
 
-  const paths = series.map((_, si) => points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v[si] ?? 0).toFixed(1)}`).join(''))
+  const glide = useGlide(scale, pad, live, points)
+  const paths = useMemo(() => series.map((_, si) => smoothPath(points.map((p) => [x(p.t), y(p.v[si] ?? 0)] as const))), [points, series.length, x, y])
   const last = points[points.length - 1]
   const active = hover !== null ? points[hover] : null
 
@@ -136,19 +199,24 @@ export function LineChart({
                 {xFormat(t)}
               </text>
             ))}
-            {area &&
-              series.length === 1 &&
-              points.length > 1 &&
-              (() => {
-                const d = `${paths[0]}L${x(last.t).toFixed(1)},${y(0)}L${x(points[0].t).toFixed(1)},${y(0)}Z`
-                return <path d={d} fill={series[0].color} opacity={0.1} />
-              })()}
-            {series.map((s, i) => (
-              <path key={s.name} d={paths[i]} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-            ))}
-            {last &&
-              hover === null &&
-              series.map((s, i) => <circle key={s.name} cx={x(last.t)} cy={y(last.v[i] ?? 0)} r={4} fill={s.color} stroke="var(--kp-surface)" strokeWidth={2} />)}
+            <clipPath id={clip}>
+              <rect x={pad.l} y={0} width={iw} height={height - pad.b + 2} />
+            </clipPath>
+            <g clipPath={`url(#${clip})`}>
+              <g ref={glide.lines}>
+                {area && series.length === 1 && points.length > 1 && (
+                  <path d={`${paths[0]}L${x(last.t).toFixed(1)},${y(0)}L${x(points[0].t).toFixed(1)},${y(0)}Z`} fill={series[0].color} opacity={0.1} />
+                )}
+                {series.map((s, i) => (
+                  <path key={s.name} d={paths[i]} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+                ))}
+              </g>
+            </g>
+            <g ref={glide.dots}>
+              {last &&
+                hover === null &&
+                series.map((s, i) => <circle key={s.name} cx={x(last.t)} cy={y(last.v[i] ?? 0)} r={4} fill={s.color} stroke="var(--kp-surface)" strokeWidth={2} />)}
+            </g>
             {active && (
               <g pointerEvents="none">
                 <line x1={x(active.t)} x2={x(active.t)} y1={pad.t} y2={pad.t + ih} stroke="var(--kp-subtle)" strokeWidth={1} />
@@ -219,7 +287,7 @@ export function Sparkline({ values, max = 100, height = 32 }: { values: number[]
   const d = useMemo(() => {
     if (values.length < 2 || width === 0) return ''
     const step = width / (values.length - 1)
-    return values.map((v, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)},${(height - 2 - (Math.min(v, max) / max) * (height - 4)).toFixed(1)}`).join('')
+    return smoothPath(values.map((v, i) => [i * step, height - 2 - (Math.min(v, max) / max) * (height - 4)] as const))
   }, [values, width, height, max])
   return (
     <div ref={ref} style={{ height }} aria-hidden>

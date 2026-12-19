@@ -63,6 +63,7 @@ func NewRPC(dryRun bool) *RPC {
 		r.handlers[kind] = r.docker(fn)
 	}
 	r.handlers[protocol.ReqAppFile] = appFileRead(dryRun)
+	r.handlers[protocol.ReqMailStatus] = r.mailStatus
 	r.handlers[protocol.ReqAppAvailability] = r.appAvailability
 	r.handlers[protocol.ReqSiteStats] = r.siteStats
 	r.handlers[protocol.ReqSiteTraffic] = r.siteTraffic

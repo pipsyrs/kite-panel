@@ -1,9 +1,9 @@
-import { Activity, Boxes, FolderUp, ShieldBan, Zap, MemoryStick, Package } from 'lucide-react'
+import { Activity, Boxes, FolderUp, Mail, ShieldBan, Zap, MemoryStick, Package } from 'lucide-react'
 import { BRANDS } from '../assets/brands'
 import { cx } from './ui'
 
 const ALIAS: Record<string, string> = { pgadmin: 'postgresql' }
-const FALLBACK: Record<string, typeof Package> = { openlitespeed: Zap, memcached: MemoryStick, supervisor: Activity, fail2ban: ShieldBan, composer: Boxes, pureftpd: FolderUp }
+const FALLBACK: Record<string, typeof Package> = { openlitespeed: Zap, memcached: MemoryStick, supervisor: Activity, fail2ban: ShieldBan, composer: Boxes, pureftpd: FolderUp, mailserver: Mail }
 
 /** App icon: the project's mark on a white tile (readable in both themes), or a neutral glyph. */
 export function AppLogo({ id, name, size = 'md' }: { id: string; name: string; size?: 'xs' | 'sm' | 'md' }) {

@@ -17,8 +17,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/kitepanel/kitepanel/internal/auth"
 	"github.com/kitepanel/kitepanel/internal/protocol"
 	"github.com/kitepanel/kitepanel/internal/spec"
 	"github.com/kitepanel/kitepanel/internal/store"
@@ -135,7 +137,10 @@ func (s *Server) backupJobFor(ctx context.Context, kind string, id string) (spec
 // startBackup queues one backup (or makes a panel backup directly). It returns the job, if any.
 func (s *Server) startBackup(ctx context.Context, userID *string, kind string, id string, keep int, format string) (*store.Job, error) {
 	if kind == "panel" {
-		_, err := s.panelBackup(ctx, keep)
+		_, err := s.panelBackup(ctx, s.panelBackupDir())
+		if err == nil && keep > 0 {
+			s.prunePanelBackups(keep)
+		}
 		return nil, err
 	}
 	if kind == "full" {
@@ -203,6 +208,11 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Kind == "full" {
+		// The panel's data holds every account: an admin could restore one with their old role.
+		if slices.Contains(in.Parts, "panel") && userFrom(r.Context()).Role != auth.RoleOwner {
+			writeErr(w, 403, "only an owner can restore the panel's data")
+			return
+		}
 		j := spec.FullBackupJob{File: in.File, Parts: in.Parts}
 		if err := j.Validate(true); err != nil {
 			writeErr(w, 422, err.Error())
@@ -293,9 +303,8 @@ func (s *Server) downloadPanelBackup(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, f, fi.ModTime(), fh)
 }
 
-// panelBackup writes <data>/backups/panel_<ts>.tar.gz with a database snapshot and the key.
-func (s *Server) panelBackup(ctx context.Context, keep int) (string, error) {
-	dir := s.panelBackupDir()
+// panelBackup writes dir/panel_<ts>.tar.gz with a database snapshot and the key.
+func (s *Server) panelBackup(ctx context.Context, dir string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -321,15 +330,21 @@ func (s *Server) panelBackup(ctx context.Context, keep int) (string, error) {
 		_ = os.Remove(part)
 		return "", err
 	}
-	if keep > 0 {
-		list := slices.DeleteFunc(s.listPanelBackups(), func(b backupEntry) bool { return b.Uploaded }) // uploads are kept
-		sort.Slice(list, func(i, j int) bool { return list[i].File > list[j].File })
-		for _, b := range list[min(keep, len(list)):] {
-			_ = os.Remove(filepath.Join(dir, b.File))
-		}
-	}
 	return name, nil
 }
+
+// prunePanelBackups deletes all but the newest keep panel backups; uploaded ones stay.
+func (s *Server) prunePanelBackups(keep int) {
+	list := slices.DeleteFunc(s.listPanelBackups(), func(b backupEntry) bool { return b.Uploaded })
+	sort.Slice(list, func(i, j int) bool { return list[i].File > list[j].File })
+	for _, b := range list[min(keep, len(list)):] {
+		_ = os.Remove(filepath.Join(s.panelBackupDir(), b.File))
+	}
+}
+
+// fullStageDir holds the panel snapshot until the agent has put it into a full backup. It is
+// not a backup of its own: the full backup is one file.
+func (s *Server) fullStageDir() string { return filepath.Join(s.panelBackupDir(), ".full") }
 
 func writePanelArchive(w io.Writer, files map[string]string) error {
 	gz := gzip.NewWriter(w)
@@ -356,21 +371,35 @@ func writePanelArchive(w io.Writer, files map[string]string) error {
 	return gz.Close()
 }
 
+var fullBackupMu sync.Mutex
+
 // startFullBackup snapshots the panel, then asks the agent to archive everything with it.
 func (s *Server) startFullBackup(ctx context.Context, userID *string, keep int) (*store.Job, error) {
 	if _, err := s.onlineHost(ctx); err != nil {
 		return nil, err
 	}
-	panelName, err := s.panelBackup(ctx, keep) // scheduled runs prune old snapshots too
+	fullBackupMu.Lock() // the snapshot folder is shared
+	defer fullBackupMu.Unlock()
+	if open, err := s.store.ListJobs(ctx, nil, "", spec.ActionFullBackup, true, 1); err == nil && len(open) > 0 {
+		return nil, errJobRunning
+	}
+	dir, err := filepath.Abs(s.fullStageDir())
 	if err != nil {
 		return nil, err
 	}
-	dir, err := filepath.Abs(s.panelBackupDir())
+	_ = os.RemoveAll(dir) // left behind by a panel that stopped meanwhile
+	panelName, err := s.panelBackup(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
+	queued := false
+	defer func() {
+		if !queued {
+			_ = os.RemoveAll(dir)
+		}
+	}()
 	j := spec.FullBackupJob{Sites: []spec.FullSite{}, Databases: []spec.FullDB{}, PanelFile: filepath.Join(dir, panelName), Keep: keep,
-		Remote: s.offsiteRemote(ctx)}
+		Mail: s.mailForBackup(ctx), Remote: s.offsiteRemote(ctx)}
 	sites, err := s.store.ListSites(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -396,7 +425,9 @@ func (s *Server) startFullBackup(ctx context.Context, userID *string, keep int) 
 	if err := j.Validate(false); err != nil {
 		return nil, err
 	}
-	return s.queueJobOnce(ctx, userID, nil, spec.ActionFullBackup, fmt.Sprintf("Full server backup (%d websites, %d databases)", len(j.Sites), len(j.Databases)), "", j, nil)
+	job, err := s.queueJobOnce(ctx, userID, nil, spec.ActionFullBackup, fmt.Sprintf("Full server backup (%d websites, %d databases)", len(j.Sites), len(j.Databases)), "", j, nil)
+	queued = err == nil
+	return job, err
 }
 
 // Schedules
@@ -513,6 +544,9 @@ func (s *Server) runDueBackups(ctx context.Context, now time.Time) {
 
 // backupDone logs failed backups; there is no record to update.
 func (s *Server) backupDone(ctx context.Context, j *store.Job, res protocol.JobResult) {
+	if j.Action == spec.ActionFullBackup {
+		_ = os.RemoveAll(s.fullStageDir())
+	}
 	if !res.OK {
 		slog.Warn("backup job failed", "job", j.ID, "action", j.Action)
 		return

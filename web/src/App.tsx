@@ -14,6 +14,7 @@ const Websites = lazy(() => import('./pages/Websites'))
 const SiteDetail = lazy(() => import('./pages/SiteDetail'))
 const Databases = lazy(() => import('./pages/Databases'))
 const Ftp = lazy(() => import('./pages/Ftp'))
+const Mail = lazy(() => import('./pages/Mail'))
 const Backups = lazy(() => import('./pages/Backups'))
 const Cron = lazy(() => import('./pages/Cron'))
 const Terminal = lazy(() => import('./pages/Terminal'))
@@ -69,6 +70,7 @@ export default function App() {
                   <Route path="websites/:id" element={<SiteDetail />} />
                   <Route path="databases" element={<Databases />} />
                   <Route path="ftp" element={<Ftp />} />
+                  <Route path="mail" element={<RequirePerm perm="mail.manage"><Mail /></RequirePerm>} />
                   <Route path="backups" element={<RequirePerm perm="backups.manage"><Backups /></RequirePerm>} />
                   <Route path="cron" element={<Cron />} />
                   <Route path="terminal" element={<RequirePerm perm="terminal"><Terminal /></RequirePerm>} />

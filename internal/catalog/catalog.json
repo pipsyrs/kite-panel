@@ -1893,6 +1893,77 @@
       ]
     },
     {
+      "id": "mailserver",
+      "name": "Mail Server",
+      "category": "tools",
+      "description": "Mailboxes and forwarders for your domains: Postfix, Dovecot (IMAP) and OpenDKIM. Managed on the Mail page.",
+      "homepage": "https://www.postfix.org",
+      "source": "Distribution repository (Ubuntu/Debian)",
+      "versions": [
+        "latest"
+      ],
+      "service": "dovecot",
+      "detect": {
+        "path": "/etc/kitepanel/mail/installed"
+      },
+      "install": [
+        {
+          "op": "apt_install",
+          "packages": [
+            "postfix",
+            "dovecot-core",
+            "dovecot-imapd",
+            "dovecot-lmtpd",
+            "opendkim"
+          ]
+        },
+        {
+          "op": "mailserver",
+          "action": "setup"
+        }
+      ],
+      "update": [
+        {
+          "op": "apt_upgrade",
+          "packages": [
+            "postfix",
+            "dovecot-core",
+            "dovecot-imapd",
+            "dovecot-lmtpd",
+            "opendkim"
+          ]
+        },
+        {
+          "op": "mailserver",
+          "action": "setup"
+        }
+      ],
+      "remove": [
+        {
+          "op": "apt_remove",
+          "packages": [
+            "postfix",
+            "dovecot-core",
+            "dovecot-imapd",
+            "dovecot-lmtpd",
+            "opendkim"
+          ]
+        },
+        {
+          "op": "mailserver",
+          "action": "remove"
+        }
+      ],
+      "data": [
+        "/etc/kitepanel/mail",
+        "/var/lib/kitepanel-mail",
+        "/etc/postfix",
+        "/var/lib/postfix",
+        "/etc/dovecot",
+        "/var/lib/dovecot"
+      ]
+    },
+    {
       "id": "ufw",
       "name": "UFW Firewall",
       "category": "security",

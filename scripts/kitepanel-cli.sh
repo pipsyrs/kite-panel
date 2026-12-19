@@ -264,11 +264,34 @@ run() {
       local dir file rc; dir="$(mktemp -d)"
       chmod 0711 "$dir"
       file="$dir/$(basename -- "$1")"
-      install -o kitepanel -g kitepanel -m 0600 -- "$1" "$file" || { rm -rf -- "$dir"; die "cannot copy $1"; }
+      case "$(basename -- "$1")" in
+        server_*.tar.gz|server_*.tar)
+          # A full backup can be many GB: take only the panel's part out of it.
+          local member; member="$(tar -tf "$1" 2>/dev/null | grep -m1 -E '^(\./)?panel/panel_[0-9]{8}-[0-9]{6}\.tar\.gz$')" || true
+          [ -n "$member" ] || { rm -rf -- "$dir"; die "no panel data in $1"; }
+          file="$dir/$(basename -- "$member")"
+          (umask 077; tar -xOf "$1" -- "$member" >"$file") && chown kitepanel:kitepanel "$file" || { rm -rf -- "$dir"; die "cannot read $1"; } ;;
+        *) install -o kitepanel -g kitepanel -m 0600 -- "$1" "$file" || { rm -rf -- "$dir"; die "cannot copy $1"; } ;;
+      esac
+      # The restore runs as the panel's user, who cannot read the agent's identity: it works on
+      # a copy, from which only a valid server id is taken back.
+      local agent=/etc/kite-agent/agent.json id=""
+      if [ -f "$agent" ]; then
+        install -d -o kitepanel -g kitepanel -m 0700 -- "$dir/agent"
+        install -o kitepanel -g kitepanel -m 0600 -- "$agent" "$dir/agent/agent.json"
+      fi
       systemctl stop kitepanel
-      panel restore "$file"; rc=$?
+      KITE_AGENT_CONFIG="$dir/agent/agent.json" panel restore "$file"; rc=$?
+      if [ $rc = 0 ] && [ -f "$agent" ]; then
+        id="$(head -c 65536 -- "$dir/agent/agent.json" | sed -nE 's/.*"server_id": *"([0-9a-f-]{36})".*/\1/p' | head -n1)"
+        if [ -n "$id" ] && ! grep -qF -- "\"$id\"" "$agent"; then
+          cp -p -- "$agent" "$agent.before-restore"
+          sed -i -E "s/(\"server_id\": *\")[^\"]*\"/\1$id\"/" "$agent"
+        fi
+      fi
       rm -rf -- "$dir"
       restart_panel
+      [ $rc = 0 ] && systemctl restart kite-agent
       return $rc ;;
     version) echo "panel $(panel_version) · agent $("$AGENT" version 2>/dev/null || echo missing)" ;;
   esac

@@ -5,19 +5,55 @@ import { useRealtime } from '../lib/realtime'
 import { bytes, clock, duration, fmtPct, pct, rate } from '../lib/format'
 import type { MetricPoint, Server } from '../lib/types'
 import { LineChart, type Point } from './charts'
-import { Alert, Card, CardHeader, Segmented } from './ui'
+import { Alert, CapacityBar, Card, CardHeader, Segmented } from './ui'
 
 type Range = 'live' | '1h' | '24h' | '7d' | '30d'
 const S1 = 'var(--kp-series-1)'
 const S2 = 'var(--kp-series-2)'
 const P = 'var(--kp-primary)'
 
-export function Monitoring({ server }: { server: Server }) {
+/** Server load at a glance: how full each resource is, updated with every sample. */
+export function MetricCards({ server }: { server: Server }) {
+  const rt = useRealtime()
+  const t = useT()
+  const m = rt.latest ?? (rt.online === false ? undefined : server.metrics)
+  if (!m) return <Alert tone="warn">{t('The server agent is offline. Live metrics resume when it reconnects; history is still available.')}</Alert>
+  const mem = pct(m.mem_used, m.mem_total)
+  const disk = pct(m.disk_used, m.disk_total)
+  const swap = pct(m.swap_used, m.swap_total)
+  // Load counts waiting programs: as many as there are cores means fully busy.
+  const cards: { label: string; value: string; sub: string; fill?: number }[] = [
+    { label: 'CPU', value: fmtPct(m.cpu), sub: t('{n} cores', { n: server.cpus }), fill: m.cpu },
+    { label: t('Memory'), value: fmtPct(mem), sub: `${bytes(m.mem_used)} / ${bytes(m.mem_total)}`, fill: mem },
+    { label: t('Disk /'), value: fmtPct(disk), sub: `${bytes(m.disk_used)} / ${bytes(m.disk_total)}`, fill: disk },
+    { label: t('Load'), value: m.load[0].toFixed(2), sub: `${m.load[1].toFixed(2)} · ${m.load[2].toFixed(2)}`, fill: pct(m.load[0], server.cpus) },
+    { label: t('Swap'), value: m.swap_total ? fmtPct(swap) : t('off'), sub: m.swap_total ? `${bytes(m.swap_used)} / ${bytes(m.swap_total)}` : '-', fill: m.swap_total ? swap : undefined },
+    { label: t('Uptime'), value: duration(m.uptime), sub: t('{n} processes', { n: m.procs }) },
+  ]
+  return (
+    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      {cards.map((c) => (
+        <Card key={c.label} className="flex flex-col p-4">
+          <div className="text-xs text-muted">{c.label}</div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">{c.value}</div>
+          <div className="truncate text-xs text-subtle tabular-nums">{c.sub}</div>
+          {c.fill !== undefined && (
+            <div className="mt-3">
+              <CapacityBar label={c.label} value={c.fill} />
+            </div>
+          )}
+        </Card>
+      ))}
+    </div>
+  )
+}
+
+/** Charts of the server's resources, live or over a longer range. */
+export function Monitoring() {
   const rt = useRealtime()
   const tr = useT()
   const [range, setRange] = useState<Range>('live')
   const hist = useApi<MetricPoint[]>(range === 'live' ? null : `/server/metrics?range=${range}`)
-  const m = rt.latest ?? (rt.online === false ? undefined : server.metrics)
   const live = rt.history
 
   const charts = useMemo(() => {
@@ -46,32 +82,8 @@ export function Monitoring({ server }: { server: Server }) {
         ? new Date(t * 1000).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
         : clock(t)
 
-  const stats = m
-    ? [
-        ['CPU', fmtPct(m.cpu), tr('{n} cores', { n: server.cpus })],
-        [tr('Memory'), fmtPct(pct(m.mem_used, m.mem_total)), `${bytes(m.mem_used)} / ${bytes(m.mem_total)}`],
-        [tr('Disk /'), fmtPct(pct(m.disk_used, m.disk_total)), `${bytes(m.disk_used)} / ${bytes(m.disk_total)}`],
-        [tr('Load'), m.load[0].toFixed(2), `${m.load[1].toFixed(2)} · ${m.load[2].toFixed(2)}`],
-        [tr('Swap'), m.swap_total ? fmtPct(pct(m.swap_used, m.swap_total)) : tr('off'), m.swap_total ? bytes(m.swap_total) : '-'],
-        [tr('Uptime'), duration(m.uptime), tr('{n} processes', { n: m.procs })],
-      ]
-    : []
-
   return (
     <div className="space-y-6">
-      {m ? (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-          {stats.map(([label, value, sub]) => (
-            <Card key={label} className="p-4">
-              <div className="text-xs text-muted">{label}</div>
-              <div className="mt-1 text-xl font-semibold tabular-nums">{value}</div>
-              <div className="truncate text-xs text-subtle">{sub}</div>
-            </Card>
-          ))}
-        </div>
-      ) : (
-        <Alert tone="warn">{tr('The server agent is offline. Live metrics resume when it reconnects; history is still available.')}</Alert>
-      )}
       <div className="flex justify-end">
         <Segmented
           label={tr('Time range')}
@@ -90,19 +102,20 @@ export function Monitoring({ server }: { server: Server }) {
         <Card>
           <CardHeader title={tr('CPU usage')} />
           <div className="p-4">
-            <LineChart title={tr('CPU usage')} series={[{ name: 'CPU', color: P }]} points={charts.cpu} yMax={100} yFormat={(v) => `${Math.round(v)}%`} xFormat={xFmt} height={170} />
+            <LineChart live={range === 'live'} title={tr('CPU usage')} series={[{ name: 'CPU', color: P }]} points={charts.cpu} yMax={100} yFormat={(v) => `${Math.round(v)}%`} xFormat={xFmt} height={170} />
           </div>
         </Card>
         <Card>
           <CardHeader title={tr('Memory usage')} />
           <div className="p-4">
-            <LineChart title={tr('Memory usage')} series={[{ name: tr('Memory'), color: P }]} points={charts.mem} yMax={100} yFormat={(v) => `${Math.round(v)}%`} xFormat={xFmt} height={170} />
+            <LineChart live={range === 'live'} title={tr('Memory usage')} series={[{ name: tr('Memory'), color: P }]} points={charts.mem} yMax={100} yFormat={(v) => `${Math.round(v)}%`} xFormat={xFmt} height={170} />
           </div>
         </Card>
         <Card>
           <CardHeader title={tr('Network traffic')} />
           <div className="p-4">
             <LineChart
+              live={range === 'live'}
               title={tr('Network traffic')}
               series={[
                 { name: tr('Download'), color: S1 },
@@ -120,6 +133,7 @@ export function Monitoring({ server }: { server: Server }) {
           <div className="p-4">
             {range === 'live' ? (
               <LineChart
+                live
                 title={tr('Disk I/O')}
                 series={[
                   { name: tr('Read'), color: S1 },

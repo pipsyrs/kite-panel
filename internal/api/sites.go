@@ -748,8 +748,14 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 			s.syncCron(ctx, nil)
 		}
 	}
+	if j.Action == catalog.ActionInstall && res.OK {
+		s.resyncMail(ctx) // a mail server installed again gets the domains the panel still has
+	}
 	if !res.OK && (j.Action == spec.ActionBackup || j.Action == spec.ActionFullBackup) {
 		s.noteBackupFailed(ctx, backupLabel(j), res.Error)
+	}
+	if res.OK && res.Error != "" && j.Action == spec.ActionFullBackup {
+		s.noteBackupIncomplete(ctx, backupLabel(j), res.Error)
 	}
 	switch j.Action {
 	case catalog.ActionRemove:
@@ -833,6 +839,8 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		}
 		_ = json.Unmarshal([]byte(j.Params), &p)
 		s.ftpDone(ctx, p.ID, res)
+	case spec.ActionMailSync:
+		s.mailDone(ctx, res)
 	case spec.ActionRepair:
 		s.repairDone(ctx, j, res)
 	case spec.ActionClean:

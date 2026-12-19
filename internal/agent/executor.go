@@ -237,6 +237,8 @@ func (e *Executor) step(ctx context.Context, app *catalog.App, env catalog.Env, 
 		return e.pgAdminStep(ctx, s.Action)
 	case "pureftpd":
 		return e.pureFTPdSetup(ctx, pureDefaultP)
+	case "mailserver":
+		return e.mailStep(ctx, s.Action)
 	case "exec":
 		if len(s.Args) == 0 || !strings.HasPrefix(s.Args[0], "/opt/kitepanel/bin/") {
 			return errors.New("exec is limited to /opt/kitepanel/bin")

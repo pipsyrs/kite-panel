@@ -105,6 +105,7 @@ export function ConfirmModal({
   cancelLabel,
   danger,
   success,
+  confirmDisabled,
   onConfirm,
   onClose,
 }: {
@@ -117,6 +118,7 @@ export function ConfirmModal({
   danger?: boolean
   /** Toast shown when onConfirm resolves. */
   success?: string
+  confirmDisabled?: boolean
   /** A throw keeps the dialog open and shows the error as a toast. */
   onConfirm: () => Promise<void> | void
   onClose: () => void
@@ -138,6 +140,7 @@ export function ConfirmModal({
           <Button
             variant={danger ? 'danger' : 'primary'}
             loading={busy}
+            disabled={confirmDisabled}
             onClick={async () => {
               setBusy(true)
               try {
