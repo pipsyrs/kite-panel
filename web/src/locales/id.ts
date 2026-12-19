@@ -619,7 +619,6 @@ const id: Record<string, string> = {
   'HTTP (file)': 'HTTP (file)',
   'HTTPS options': 'Opsi HTTPS',
   'Hex colour': 'Warna hex',
-  'Hidden files': 'File tersembunyi',
   'Hide the panel and limit who can reach it. Agents are not affected by these rules.': 'Sembunyikan panel dan batasi siapa yang bisa mengaksesnya. Agent tidak terpengaruh aturan ini.',
   'Hourly': 'Per jam',
   'How long metric history is kept (one sample per server per minute).': 'Berapa lama riwayat metrik disimpan (satu sampel per server per menit).',
@@ -701,7 +700,6 @@ const id: Record<string, string> = {
   'Load older': 'Muat yang lebih lama',
   'Loading…': 'Memuat…',
   'Local only': 'Hanya lokal',
-  'Location': 'Lokasi',
   'Log': 'Log',
   'Log file': 'File log',
   'Log only': 'Hanya catat',
@@ -1179,7 +1177,6 @@ const id: Record<string, string> = {
   'When': 'Kapan',
   'When disabled, visitors see a 503 page and nothing else is served.': 'Saat dinonaktifkan, pengunjung melihat halaman 503 dan tidak ada yang dilayani.',
   'Who did what in KitePanel': 'Siapa melakukan apa di KitePanel',
-  'Whole server (/)': 'Seluruh server (/)',
   'Wildcard: also *.{domain}': 'Wildcard: juga *.{domain}',
   'Within': 'Dalam',
   'WordPress sites': 'Situs WordPress',
@@ -2241,6 +2238,7 @@ const id: Record<string, string> = {
   'content type must be application/octet-stream': 'content type harus application/octet-stream',
 
   Domains: 'Domain',
+  'Very large folder: at least this much': 'Folder sangat besar: minimal sebesar ini',
   // Mail server, map zoom, one-file full backups
   'Mail': 'Email',
   'Map zoom': 'Zoom peta',

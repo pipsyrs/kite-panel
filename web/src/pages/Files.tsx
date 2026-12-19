@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
+import { crumbs } from '../lib/crumbs'
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
@@ -49,6 +50,12 @@ interface FileEntry {
   target?: string
 }
 
+/** Bytes in a folder; partial: the server ran out of time, so it holds at least this much. */
+interface FolderSize {
+  size: number
+  partial?: boolean
+}
+
 interface Scope {
   site: string
   label: string
@@ -58,6 +65,7 @@ interface Scope {
 
 const join = (dir: string, name: string) => (dir === '/' ? '/' : dir + '/') + name
 const parent = (p: string) => (p === '/' ? '/' : p.slice(0, p.lastIndexOf('/')) || '/')
+const isHidden = (n: string) => n.startsWith('.')
 const isArchive = (n: string) => /\.(zip|tar|tar\.gz|tgz)$/i.test(n)
 const CHUNK = 2 * 1024 * 1024
 
@@ -72,23 +80,35 @@ type Dialog =
 /** Drop handlers for a folder that accepts moved items or uploaded files. */
 type DropProps = (dir: string) => HTMLAttributes<HTMLElement>
 
-function Breadcrumbs({ scope, path, onGo, drop, dropOn }: { scope: Scope; path: string; onGo: (p: string) => void; drop: DropProps; dropOn: string | null }) {
+/** The open folder, one button per folder. onServer is missing without access to the whole server. */
+function Breadcrumbs({ scope, path, onGo, onServer, drop, dropOn }: { scope: Scope; path: string; onGo: (p: string) => void; onServer?: (p: string) => void; drop: DropProps; dropOn: string | null }) {
   const t = useT()
-  const parts = path.split('/').filter(Boolean)
-  const hit = (p: string) => dropOn === p && 'bg-primary-soft outline-2 outline-primary'
+  const list = crumbs(scope.root, path)
   return (
     <nav aria-label={t('Folder')} className="flex min-w-0 flex-wrap items-center gap-0.5 font-mono text-[13px]">
-      <button type="button" {...drop('/')} className={cx('rounded px-1 py-0.5 text-primary-text hover:bg-surface-2', hit('/'))} onClick={() => onGo('/')}>
-        {scope.server ? '/' : scope.root}
-      </button>
-      {parts.map((p, i) => (
-        <span key={i} className="flex min-w-0 items-center gap-0.5">
-          <ChevronRight className="size-3.5 shrink-0 text-subtle" aria-hidden />
-          <button type="button" {...drop('/' + parts.slice(0, i + 1).join('/'))} className={cx('max-w-48 truncate rounded px-1 py-0.5 hover:bg-surface-2', hit('/' + parts.slice(0, i + 1).join('/')))} onClick={() => onGo('/' + parts.slice(0, i + 1).join('/'))}>
-            {p}
-          </button>
-        </span>
-      ))}
+      {list.map((c, i) => {
+        const last = i === list.length - 1
+        const open = c.outside ? onServer : onGo
+        return (
+          <span key={i} className="flex min-w-0 items-center gap-0.5">
+            {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-subtle" aria-hidden />}
+            {open ? (
+              <button
+                type="button"
+                title={c.label}
+                aria-current={last ? 'location' : undefined}
+                {...(c.outside ? {} : drop(c.path))}
+                className={cx('max-w-64 truncate rounded px-1 py-0.5 hover:bg-surface-2', last ? 'font-medium text-fg' : 'text-primary-text', !c.outside && dropOn === c.path && 'bg-primary-soft outline-2 outline-primary')}
+                onClick={() => open(c.path)}
+              >
+                {c.label}
+              </button>
+            ) : (
+              <span className="px-1 py-0.5 text-subtle">{c.label}</span>
+            )}
+          </span>
+        )
+      })}
     </nav>
   )
 }
@@ -355,7 +375,6 @@ export default function Files() {
   const scopes = useApi<Scope[]>('/files/scopes')
   const scope = scopes.data?.find((s) => String(s.site) === (params.get('site') ?? '')) ?? scopes.data?.[0]
   const path = params.get('path') || '/'
-  const [showHidden, setShowHidden] = useState(false)
   const [filter, setFilter] = useState('')
   const [selected, setSelected] = useState<string[]>([])
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -367,6 +386,21 @@ export default function Files() {
   const jobs = useRef(new Set<string>())
   const openJobs = useOpenJobs()
   const listing = useApi<{ path: string; entries: FileEntry[]; truncated: boolean }>(scope ? `/files?${new URLSearchParams({ site: String(scope.site), path })}` : null)
+  // Folder sizes take longer than the list, so they follow it.
+  const sizesKey = `${scope?.site ?? ''}:${path}`
+  const [sizes, setSizes] = useState<{ key: string; of: Record<string, FolderSize> }>({ key: '', of: {} })
+  useEffect(() => {
+    if (!scope || !listing.data?.entries.some((e) => e.type === 'dir')) return
+    let live = true
+    api.get<{ sizes: Record<string, FolderSize> }>(`/files/sizes?${new URLSearchParams({ site: String(scope.site), path })}`).then(
+      (d) => live && setSizes({ key: sizesKey, of: d.sizes }),
+      () => {}, // the column keeps its dash
+    )
+    return () => {
+      live = false
+    }
+    // A new list means another folder or a change in this one.
+  }, [listing.data])
   const reload = listing.reload
   const prune = fileTabs.prune
   useEffect(() => {
@@ -384,6 +418,10 @@ export default function Files() {
     },
     [scope?.site, setParams],
   )
+
+  // Folders above a website are only open to those who may see the whole server.
+  const server = scopes.data?.find((s) => s.server)
+  const goServer = scope && !scope.server && server ? (p: string) => go(p, server.site) : undefined
 
   // Tabs and the back button change the folder without go(): names ticked in the last folder
   // must not be deleted or moved in this one.
@@ -513,17 +551,23 @@ export default function Files() {
       },
       onDragEnd: endDrag,
       ...(e.type === 'dir' && !dragged?.includes(e.name) ? drop(p) : {}),
-      className: cx(dropOn === p && 'bg-primary-soft outline-2 -outline-offset-2 outline-primary', dragged?.includes(e.name) && 'opacity-50'),
+      className: cx(isHidden(e.name) && 'bg-surface-2/50', dropOn === p && 'bg-primary-soft outline-2 -outline-offset-2 outline-primary', dragged?.includes(e.name) && 'opacity-50'),
     }
   }
 
   const entries = useMemo(() => {
     const f = filter.toLowerCase()
-    return (listing.data?.entries ?? []).filter((e) => (showHidden || !e.name.startsWith('.')) && (!f || e.name.toLowerCase().includes(f)))
-  }, [listing.data, showHidden, filter])
+    return (listing.data?.entries ?? []).filter((e) => !f || e.name.toLowerCase().includes(f))
+  }, [listing.data, filter])
 
   const toggle = (n: string) => setSelected((s) => (s.includes(n) ? s.filter((x) => x !== n) : [...s, n]))
   const open = (e: FileEntry) => (e.type === 'dir' ? go(join(path, e.name)) : e.type === 'file' ? setEditing(join(path, e.name)) : undefined)
+
+  const folderSize = (name: string) => {
+    const s = sizes.key === sizesKey ? sizes.of[name] : undefined
+    if (!s) return '-'
+    return s.partial ? <span title={t('Very large folder: at least this much')}>&gt; {bytes(s.size)}</span> : bytes(s.size)
+  }
 
   const cols: Column<FileEntry>[] = [
     {
@@ -547,14 +591,14 @@ export default function Files() {
       primary: true,
       className: 'max-w-[26rem]',
       cell: (e) => (
-        <button type="button" className="flex max-w-full min-w-0 items-center gap-2.5 text-left hover:text-primary-text" onClick={() => open(e)}>
-          {e.type === 'dir' ? <Folder className="size-4 shrink-0 fill-primary-soft text-primary" aria-hidden /> : e.type === 'link' ? <Link2 className="size-4 shrink-0 text-muted" aria-hidden /> : <FileIcon className="size-4 shrink-0 text-muted" aria-hidden />}
+        <button type="button" className={cx('flex max-w-full min-w-0 items-center gap-2.5 text-left hover:text-primary-text', isHidden(e.name) && 'text-subtle')} onClick={() => open(e)}>
+          {e.type === 'dir' ? <Folder className={cx('size-4 shrink-0', isHidden(e.name) ? 'fill-surface-2 text-subtle' : 'fill-primary-soft text-primary')} aria-hidden /> : e.type === 'link' ? <Link2 className="size-4 shrink-0 text-muted" aria-hidden /> : <FileIcon className="size-4 shrink-0 text-muted" aria-hidden />}
           <span className="truncate">{e.name}</span>
           {e.target && <span className="truncate font-mono text-xs text-subtle">{e.target.startsWith('→') ? e.target : `→ ${e.target}`}</span>}
         </button>
       ),
     },
-    { key: 'size', header: 'Size', align: 'right', cell: (e) => <span className="text-muted tabular-nums">{e.type === 'dir' ? '-' : bytes(e.size)}</span> },
+    { key: 'size', header: 'Size', align: 'right', cell: (e) => <span className="text-muted tabular-nums">{e.type === 'dir' ? folderSize(e.name) : bytes(e.size)}</span> },
     { key: 'mode', header: 'Mode', cell: (e) => <span className="font-mono text-xs text-muted">{e.mode}</span> },
     { key: 'owner', header: 'Owner', hideMobile: true, cell: (e) => <span className="text-muted">{e.owner}:{e.group}</span> },
     { key: 'mtime', header: 'Modified', hideMobile: true, cell: (e) => <span className="text-muted tabular-nums">{dateTime(e.mtime)}</span> },
@@ -609,13 +653,16 @@ export default function Files() {
         <FolderTabs scopes={scopes.data!} {...fileTabs} />
         <div className="flex flex-col gap-3 border-b border-border p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Select aria-label={t('Location')} className="w-full sm:w-60" value={String(scope.site)} onChange={(e) => go('/', e.target.value)}>
-              {scopes.data!.map((s) => (
-                <option key={s.site} value={s.site}>
-                  {s.server ? t('Whole server (/)') : s.label}
-                </option>
-              ))}
-            </Select>
+            {/* Without access to the whole server this is the only way to another website. */}
+            {!server && scopes.data!.length > 1 && (
+              <Select aria-label={t('Website')} className="w-full sm:w-60" value={String(scope.site)} onChange={(e) => go('/', e.target.value)}>
+                {scopes.data!.map((s) => (
+                  <option key={s.site} value={s.site}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            )}
             <div className="flex flex-wrap gap-2 sm:ml-auto">
               <Button size="sm" variant="secondary" icon={<Upload className="size-3.5" />} onClick={() => fileInput.current?.click()}>
                 {t('Upload')}
@@ -647,20 +694,16 @@ export default function Files() {
             <input ref={fileInput} type="file" multiple hidden onChange={(e) => e.target.files && uploadFiles(e.target.files).finally(() => (e.target.value = ''))} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <IconButton label={t('Up one folder')} disabled={path === '/'} {...drop(parent(path))} className={cx(dropOn === parent(path) && path !== '/' && 'bg-primary-soft outline-2 outline-primary')} onClick={() => go(parent(path))}>
+            <IconButton label={t('Up one folder')} disabled={path === '/' && !goServer} {...(path === '/' ? {} : drop(parent(path)))} className={cx(dropOn === parent(path) && path !== '/' && 'bg-primary-soft outline-2 outline-primary')} onClick={() => (path === '/' ? goServer?.(parent(scope.root)) : go(parent(path)))}>
               <ArrowUp className="size-4" />
             </IconButton>
             <div className="min-w-0 flex-1">
-              <Breadcrumbs scope={scope} path={path} onGo={go} drop={drop} dropOn={dropOn} />
+              <Breadcrumbs scope={scope} path={path} onGo={go} onServer={goServer} drop={drop} dropOn={dropOn} />
             </div>
             <IconButton label={t('Refresh')} onClick={reload}>
               <RefreshCw className={cx('size-4', listing.loading && 'animate-spin')} />
             </IconButton>
             <Input aria-label={t('Filter this folder')} className="h-8 w-full text-[13px] sm:w-48" placeholder={t('Filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
-            <label className="flex items-center gap-2 text-[13px] text-muted">
-              <input type="checkbox" className="size-4 accent-[var(--kp-primary)]" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />
-              {t('Hidden files')}
-            </label>
           </div>
         </div>
         {selected.length > 0 && (

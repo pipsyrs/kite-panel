@@ -136,6 +136,7 @@ const (
 	ReqLogSoftware        = "log.software"
 
 	ReqFSList   = "fs.list"
+	ReqFSSizes  = "fs.sizes"
 	ReqFSRead   = "fs.read"
 	ReqFSChunk  = "fs.chunk"
 	ReqFSWrite  = "fs.write"

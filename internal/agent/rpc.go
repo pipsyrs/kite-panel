@@ -47,7 +47,7 @@ func NewRPC(dryRun bool) *RPC {
 	r.handlers[protocol.ReqLogSoftwareSources] = r.softwareSources
 	r.handlers[protocol.ReqLogSoftware] = r.softwareLog
 	for kind, fn := range map[string]func(context.Context, *os.Root, fsReq) (any, error){
-		protocol.ReqFSList: fsList, protocol.ReqFSRead: fsRead, protocol.ReqFSChunk: fsChunk, protocol.ReqFSWrite: fsWrite,
+		protocol.ReqFSList: fsList, protocol.ReqFSSizes: fsSizes, protocol.ReqFSRead: fsRead, protocol.ReqFSChunk: fsChunk, protocol.ReqFSWrite: fsWrite,
 		protocol.ReqFSUpload: fsUpload, protocol.ReqFSMkdir: fsMkdir, protocol.ReqFSRename: fsRename, protocol.ReqFSCopy: fsCopy,
 		protocol.ReqFSDelete: fsDelete, protocol.ReqFSChmod: fsChmod, protocol.ReqFSChown: fsChown,
 	} {
