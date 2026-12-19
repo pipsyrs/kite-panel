@@ -19,7 +19,7 @@ You install it on the same server that hosts your websites. From the panel you c
 
 - install software (Nginx, PHP, MariaDB/MySQL, PostgreSQL, Redis, Node.js, Docker, …) from its official sources,
 - add websites and get free SSL certificates,
-- create databases, FTP/SFTP accounts and cron jobs,
+- create databases, mailboxes, FTP/SFTP accounts and cron jobs,
 - manage files, backups, the firewall and a web application firewall (WAF),
 - watch CPU, memory, disk and traffic in real time.
 
@@ -87,6 +87,7 @@ If your cloud provider has its own firewall (security group), allow these ports:
 | your SSH port (22 by default) | SSH and SFTP accounts |
 | 888 (only if you publish it) | phpMyAdmin / pgAdmin |
 | 21 and 39000-39999 (only if Pure-FTPd is installed) | FTP / FTPS |
+| 25, 465, 587 and 993 (only if the mail server is installed) | mail; sending also needs **outgoing** port 25 |
 
 If UFW is active on the server, the installer opens the panel port for you.
 
@@ -162,7 +163,7 @@ sudo kitepanel
 | `sudo kitepanel port NUMBER` | moves the panel to another port (UFW and the agent follow) |
 | `sudo kitepanel rollback` | goes back to the version before the last update |
 | `sudo kitepanel update [X.Y.Z]` | reinstalls or updates with the installer, which also repairs damaged files; your data is kept |
-| `sudo kitepanel restore FILE` | restores a panel backup |
+| `sudo kitepanel restore FILE` | restores the panel data from a panel or full server backup |
 
 Commands that change a setting restart the panel for you. Add `KP_YES=1` before the command to skip
 the confirmation questions. The agent installs the command in `/usr/local/bin` and keeps it up to date.
@@ -197,14 +198,15 @@ sudo -u kitepanel /opt/kitepanel/panel/kitepanel reset-password USERNAME -data /
 - **Apps**: Node.js, Python and Go apps run as systemd services (own Linux user, hardened unit) behind Nginx, with encrypted environment variables, a build command and app logs.
 - **Files**: file manager and editor with large uploads and downloads, permissions, zip and tar.gz. Admins see the whole server; developers see only their websites.
 - **FTP / SFTP accounts** per website (SFTP through OpenSSH, FTP/FTPS through Pure-FTPd), locked to the website folder.
+- **Mail server**: mailboxes with size limits, forwarders and catch-all on Postfix, Dovecot and OpenDKIM, with the DNS records to set and a check of them. No webmail yet.
 - **Cron jobs**: website jobs run as the website user, system jobs as root; run now and see each job's log.
-- **Backups** of websites, databases, the panel or the **whole server**, on demand or daily/weekly with automatic clean-up of old backups. Download and restore all or part of a backup. **Off-site copies** to any S3-compatible storage (Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO), encrypted with your passphrase, and downloaded back in one click.
+- **Backups** of websites, databases, the panel or the **whole server**, on demand or daily/weekly with automatic clean-up of old backups. A full server backup is one compressed file. Download and restore all or part of a backup. **Off-site copies** to any S3-compatible storage (Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO), encrypted with your passphrase, and downloaded back in one click.
 - **Monitoring & alerts**: alerts for CPU, memory, disk and load, stopped services, an offline agent, expiring certificates, failed backups, sign-ins from a new IP, failed sign-ins, WAF attack spikes and new versions, sent by email, Telegram or webhook. Uptime checks per website with 24-hour history, and a process list with the option to stop a process.
 - **WAF** (built on Nginx, no extra modules): blocks SQL injection, XSS, path traversal, scanners and bad bots; custom rules, rate limits per IP, block/allow lists, country blocking, automatic bans, log-only mode, a traffic overview and an attack map.
 - **Security**: security score, UFW firewall rules, SSH hardening, Fail2ban, bans and open ports. The SSH and panel ports always stay reachable, so you cannot lock yourself out.
 - **Logs**: panel activity, website access/error/app/WAF logs, SSH logins, system logs and software logs, with filters and CSV export. A read-only **Logs API** (`/api/v1/logs/...`) with limited, IP-restricted, expiring API keys can feed monitoring tools.
 - **Docker**: containers, Compose projects (editor, up/down/pull), images, volumes and networks.
-- **App Store**: install, configure (upload limits, memory, timeouts, …), add or remove PHP extensions, start/stop and update Nginx, Apache, OpenLiteSpeed, Caddy, PHP 8.0–8.6 side by side, MariaDB, MySQL, PostgreSQL, Redis, Memcached, Node.js, Python, Composer, phpMyAdmin, Docker, Supervisor, Fail2ban, UFW and Certbot.
+- **App Store**: install, configure (upload limits, memory, timeouts, …), add or remove PHP extensions, start/stop and update Nginx, Apache, OpenLiteSpeed, Caddy, PHP 8.0–8.6 side by side, MariaDB, MySQL, PostgreSQL, Redis, Memcached, Node.js, Python, Composer, phpMyAdmin, Docker, Supervisor, Fail2ban, UFW, Certbot and a mail server.
 - **Config files**: edit nginx.conf, php.ini, my.cnf, postgresql.conf, redis.conf and more, with a backup, a test and automatic undo on error.
 - **Official sources only**: software comes from nginx.org, sury.org / Ondřej PPA, dlm.mariadb.com, repo.mysql.com, apt.postgresql.org, packages.redis.io, nodejs.org, download.docker.com and so on. Repository keys are pinned and downloads are checked with SHA-256.
 - **Automatic updates**: shows new versions and end-of-life dates; optional daily security/patch updates.

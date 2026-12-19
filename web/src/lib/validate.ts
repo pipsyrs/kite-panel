@@ -44,6 +44,11 @@ export function panelPasswordError(p: string): string {
   return /\p{L}/u.test(p) && /\p{Nd}/u.test(p) ? '' : 'password must contain letters and digits'
 }
 
+/** The part of a mailbox address before the @. */
+export function mailLocalError(l: string): string {
+  return l && !/^[a-z0-9]([a-z0-9_-]|\.[a-z0-9_-]){0,62}$/.test(l) ? 'a mailbox name may hold letters, digits, dots, - and _' : ''
+}
+
 export function emailError(e: string): string {
   return e && (e.length > 254 || !/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/.test(e)) ? 'invalid email' : ''
 }

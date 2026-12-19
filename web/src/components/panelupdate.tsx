@@ -69,7 +69,8 @@ export function UpdateMenu() {
         aria-label={available ? t('Update available: {version}', { version: check?.release?.version }) : t('Panel version and updates')}
       >
         {available ? <ArrowUpCircle className="size-3.5" aria-hidden /> : <Info className="size-3.5 sm:hidden" aria-hidden />}
-        <span className={available ? undefined : 'hidden sm:inline'}>{available ? t('Update {version}', { version: check?.release?.version }) : check?.current ? `v${check.current.replace(/^v/, '')}` : t('Updates')}</span>
+        {available && <span className="sm:hidden">{check?.release?.version}</span>}
+        <span className="hidden whitespace-nowrap sm:inline">{available ? t('Update {version}', { version: check?.release?.version }) : check?.current ? `v${check.current.replace(/^v/, '')}` : t('Updates')}</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={t('KitePanel updates')} description={t('Signed releases from GitHub. The panel restarts for a few seconds; websites keep running.')}>
         <UpdatesPanel check={check} />
@@ -593,12 +594,12 @@ function NoteList({ sections, max = 6 }: { sections: NoteSection[]; max?: number
   )
 }
 
-const SHOWN_KEY = 'kp-update-shown' // when the "update available" dialog last opened (ms)
+const SHOWN_KEY = 'kp-update-shown' // when the "update available" dialog last opened (ms) and for which version
 const DAY = 24 * 3600 * 1000
 const SEEN_KEY = 'kp-version-seen'
 
 /**
- * Dialogs: a new release with its changes, at most once a day until the panel is updated,
+ * Dialogs: a new release with its changes, at once and then once a day until the panel is updated,
  * and what changed, once after an update.
  */
 export function UpdateBanner() {
@@ -608,9 +609,9 @@ export function UpdateBanner() {
   const check = useUpdateFeed(allowed)
   const changelog = useApi<{ current: string; releases: Release[] }>(allowed ? '/changelog' : null)
   const [open, setOpen] = useState(false)
-  // Decided once per page load: open if the dialog was not shown in the last 24 hours.
-  const [due] = useState(() => Date.now() - Number(localStorage.getItem(SHOWN_KEY) || 0) >= DAY)
-  const [closed, setClosed] = useState(false)
+  // Read once per page load: the version the dialog last showed, and when.
+  const [shown] = useState(() => (localStorage.getItem(SHOWN_KEY) ?? '').split(' '))
+  const [closed, setClosed] = useState('') // version closed on this page
   const [seen, setSeen] = useState(() => localStorage.getItem(SEEN_KEY))
   const current = changelog.data?.current
 
@@ -622,15 +623,16 @@ export function UpdateBanner() {
   }, [current, seen])
 
   const rel = allowed && check?.available ? check.release : undefined
-  const offer = !!rel && due && !closed
+  const version = rel?.version ?? ''
+  const offer = !!version && closed !== version && (shown[1] !== version || Date.now() - Number(shown[0]) >= DAY)
   useEffect(() => {
-    if (offer) localStorage.setItem(SHOWN_KEY, String(Date.now()))
-  }, [offer])
+    if (offer) localStorage.setItem(SHOWN_KEY, `${Date.now()} ${version}`)
+  }, [offer, version])
 
   if (!allowed) return null
 
   if (rel && offer) {
-    const later = () => setClosed(true)
+    const later = () => setClosed(rel.version)
     if (open) return <UpdateRunner onClose={() => setOpen(false)} />
     return (
       <Modal

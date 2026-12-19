@@ -16,6 +16,7 @@ import (
 
 	"github.com/kitepanel/kitepanel/internal/catalog"
 	"github.com/kitepanel/kitepanel/internal/protocol"
+	"github.com/kitepanel/kitepanel/internal/spec"
 )
 
 // Removing an app with purge leaves nothing behind: its packages go with their settings and
@@ -357,6 +358,8 @@ func stopUnits(app *catalog.App, version string) []string {
 	switch app.ID {
 	case "postgresql": // its service covers every version: stop only this one's clusters
 		return []string{"postgresql@" + version + "-*"}
+	case spec.MailApp:
+		return mailServices
 	case "docker": // the socket would start it again
 		return []string{"docker.socket", "docker", "containerd"}
 	}

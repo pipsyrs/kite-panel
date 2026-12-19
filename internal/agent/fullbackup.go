@@ -22,14 +22,16 @@ import (
 	"github.com/kitepanel/kitepanel/internal/spec"
 )
 
-// A full backup is an uncompressed tar of already-compressed parts, read back in one pass:
+// A full backup is one .tar.gz of parts, checked when it is made and read back in one pass:
 //
 //	manifest.json          what is inside, plus database users (password hashes only)
 //	config.tar.gz          configs KitePanel manages (restored)
 //	system-config.tar.gz   distro configs such as nginx.conf and php.ini (kept for reference only)
 //	panel/panel_*.tar.gz   the panel's data (restored with `kitepanel restore`)
+//	mail.tar.gz            mailboxes, DKIM keys and mail server settings
 //	databases/<engine>-<name>.sql.gz|.dump
 //	sites/<domain>.tar.gz  website folders, extracted as each website's own user
+//	volumes/<name>.tar.gz  Docker volumes of Compose websites
 
 const fullFormat = 1
 
@@ -48,6 +50,8 @@ var fullConfigGlobs = []string{
 	"/etc/ufw/user.rules", "/etc/ufw/user6.rules",
 }
 
+func init() { fullConfigGlobs = append(fullConfigGlobs, tuningGlobs()...) }
+
 // fullSystemGlobs are distro configs saved for reference; restoring them across versions is unsafe.
 var fullSystemGlobs = []string{
 	"/etc/nginx/nginx.conf", "/etc/php/*/fpm/php.ini", "/etc/php/*/cli/php.ini", "/etc/php/*/fpm/php-fpm.conf",
@@ -65,6 +69,9 @@ type fullManifest struct {
 	Panel     string                `json:"panel,omitempty"`
 	Logins    map[string][]ftpLogin `json:"logins,omitempty"` // SFTP/FTP logins by domain
 	Apps      []fullApp             `json:"apps,omitempty"`   // App Store software installed at backup time
+	Compose   []fullCompose         `json:"compose,omitempty"`
+	Mail      *spec.FullMail        `json:"mail,omitempty"`
+	Firewall  bool                  `json:"firewall,omitempty"` // UFW was on
 	Configs   []string              `json:"configs"`
 	Warnings  []string              `json:"warnings,omitempty"`
 }
@@ -79,7 +86,7 @@ type dbUser struct {
 
 func fullDir(base string) string { return filepath.Join(base, "full", spec.FullBackupName) }
 
-// FullBackup writes BackupRoot/full/server/server_<ts>.tar and returns {"file","size","warnings"}.
+// FullBackup writes BackupRoot/full/server/server_<ts>.tar.gz and returns {"file","size","warnings"}.
 func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.RawMessage, error) {
 	if err := j.Validate(false); err != nil {
 		return nil, err
@@ -90,7 +97,6 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 		return nil, err
 	}
 	_ = os.Chmod(base, 0o700)
-	ts := time.Now().Format("20060102-150405")
 	stage, err := os.MkdirTemp(base, ".full-")
 	if err != nil {
 		return nil, err
@@ -133,6 +139,17 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 		} else {
 			m.Panel = "panel/" + filepath.Base(j.PanelFile)
 			names = append(names, "panel")
+		}
+	}
+
+	m.Firewall = !e.DryRun && ufwStatus(ctx).Active
+
+	if j.Mail != nil {
+		if err := e.backupMail(ctx, filepath.Join(stage, mailMember)); err != nil {
+			warn("mail: " + err.Error())
+		} else {
+			m.Mail = j.Mail
+			names = append(names, mailMember)
 		}
 	}
 
@@ -183,6 +200,9 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 				hasData = true
 			}
 		}
+		if c := e.backupCompose(ctx, s.Domain, filepath.Join(stage, "volumes"), warn); c != nil {
+			m.Compose = append(m.Compose, *c)
+		}
 		if l := captureLogins(s.Domain); len(l) > 0 {
 			if m.Logins == nil {
 				m.Logins = map[string][]ftpLogin{}
@@ -196,25 +216,25 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	if hasData {
 		names = append(names, "sitedata")
 	}
+	if fileExists(filepath.Join(stage, "volumes")) {
+		names = append(names, "volumes")
+	}
 	m.Apps = backupApps(ctx)
 
 	mb, _ := json.MarshalIndent(m, "", "  ")
 	if err := os.WriteFile(filepath.Join(stage, "manifest.json"), mb, 0o600); err != nil {
 		return nil, err
 	}
-	name := spec.FullBackupName + "_" + ts + ".tar"
+	name := uniqueBackupName(dir, spec.FullBackupName, ".tar.gz")
 	final := filepath.Join(dir, name)
 	part := final + ".part"
-	// The manifest goes first so a restore can plan before reading the big parts.
-	args := append([]string{"--create", "--file", part, "-C", stage}, names...)
-	e.Log("$ tar " + strings.Join(args, " "))
-	if out, err := exec.CommandContext(ctx, "tar", args...).CombinedOutput(); err != nil {
-		e.logOutput(string(out))
-		_ = os.Remove(part)
-		return nil, errors.New("could not write the backup archive")
-	}
-	if err := os.Chmod(part, 0o600); err != nil {
+	defer os.Remove(part) // gone after the rename
+	if err := e.packFull(ctx, stage, part, names); err != nil {
 		return nil, err
+	}
+	e.Log("checking the backup")
+	if _, err := e.checkFull(ctx, part); err != nil {
+		return nil, fmt.Errorf("the new backup did not pass its check: %w", err)
 	}
 	if err := os.Rename(part, final); err != nil {
 		return nil, err
@@ -403,20 +423,22 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 		return nil, err
 	}
 	p := filepath.Join(fullDir(e.backupBase()), j.File)
-	fi, err := os.Lstat(p)
-	if err != nil || !fi.Mode().IsRegular() {
-		return nil, errors.New("backup file not found")
+	e.Log("checking the backup before anything is changed")
+	if _, err := e.checkFull(ctx, p); err != nil {
+		return nil, err
 	}
-	f, err := os.Open(p)
+	f, closer, err := openFull(p)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer closer.Close()
 	want := func(part string) bool { return slices.Contains(j.Parts, part) }
 	var restored, warnings []string
 	var sites []spec.FullSite // restored, with the panel rows
 	sftpRestored := false
 	var dbs []spec.FullDB
+	var mail *spec.FullMail
+	panelFile, panel := "", false
 	warn := func(msg string) {
 		warnings = append(warnings, msg)
 		e.Log("warning: " + msg)
@@ -430,7 +452,7 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 			break
 		}
 		if err != nil {
-			return nil, errors.New("the backup archive is damaged")
+			return nil, errFullDamaged
 		}
 		name := path.Clean(strings.TrimPrefix(h.Name, "./"))
 		if h.Typeflag != tar.TypeReg {
@@ -439,7 +461,7 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 		if name == "manifest.json" {
 			m = &fullManifest{}
 			if err := json.NewDecoder(io.LimitReader(tr, 32<<20)).Decode(m); err != nil || m.Format != fullFormat {
-				return nil, errors.New("this is not a KitePanel full backup")
+				return nil, errNotFull
 			}
 			// Software first, so configs, databases and websites find what they need.
 			e.installMissingApps(ctx, m.Apps, warn)
@@ -457,14 +479,24 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 			continue
 		}
 		if m == nil {
-			return nil, errors.New("this is not a KitePanel full backup (no manifest first)")
+			return nil, errNotFull
 		}
 		switch {
 		case name == "config.tar.gz" && want("configs"):
-			if err := e.restoreConfigs(ctx, tr); err != nil {
+			if err := e.restoreConfigs(ctx, tr, m.Apps, warn); err != nil {
 				warn("configs: " + err.Error())
 			} else {
 				restored = append(restored, "configs")
+			}
+		case name == m.Panel && want("panel"):
+			if panelFile, err = e.savePanelData(name, tr); err != nil {
+				warn("panel data: " + err.Error())
+			}
+		case name == mailMember && m.Mail != nil && want("mail"):
+			if err := e.restoreMail(ctx, tr); err != nil {
+				warn("mail: " + err.Error())
+			} else {
+				restored, mail = append(restored, "mail"), m.Mail
 			}
 		case strings.HasPrefix(name, "databases/") && want("databases"):
 			d, ok := manifestDB(m, strings.TrimPrefix(name, "databases/"))
@@ -478,7 +510,7 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 			}
 			if e.DryRun {
 				e.Log("would import " + d.Name)
-			} else if err := e.restoreDatabaseFrom(ctx, spec.BackupJob{Kind: "database", Engine: d.Engine, DBName: d.Name, DBUser: d.User}, tr, name); err != nil {
+			} else if err := e.replaceFullDatabase(ctx, spec.BackupJob{Kind: "database", Engine: d.Engine, DBName: d.Name, DBUser: d.User}, tr, name); err != nil {
 				warn("database " + d.Name + ": " + err.Error())
 				continue
 			}
@@ -492,6 +524,16 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 			}
 			if err := e.restoreSiteData(ctx, s, tr); err != nil {
 				warn("website " + domain + " home folder: " + err.Error())
+			}
+		case strings.HasPrefix(name, "volumes/") && want("sites"):
+			domain, v, ok := manifestVolume(m, name)
+			if !ok || !slices.ContainsFunc(sites, func(x spec.FullSite) bool { return x.Domain == domain }) {
+				continue // only for websites restored above
+			}
+			if err := e.restoreVolume(ctx, domain, v, tr); err != nil {
+				warn("website " + domain + " volume " + v.Name + ": " + err.Error())
+			} else {
+				restored = append(restored, "volume "+v.Name)
 			}
 		case strings.HasPrefix(name, "sites/") && want("sites"):
 			domain := strings.TrimSuffix(strings.TrimPrefix(name, "sites/"), ".tar.gz")
@@ -514,7 +556,7 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 		}
 	}
 	if m == nil {
-		return nil, errors.New("this is not a KitePanel full backup")
+		return nil, errNotFull
 	}
 	if sftpRestored {
 		if err := e.syncSFTPFromSystem(ctx); err != nil {
@@ -524,10 +566,24 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 	if want("configs") || want("sites") {
 		e.reloadAfterRestore(ctx, &warnings)
 	}
-	if m.Panel != "" {
-		e.Log("panel data is inside the archive (" + m.Panel + "): restore it with `kitepanel restore " + p + "`")
+	if want("configs") && m.Firewall && !e.DryRun && !ufwStatus(ctx).Active {
+		warn("the firewall was on when the backup was made and is off here: check its rules in Security, then turn it on")
 	}
-	out, _ := json.Marshal(map[string]any{"restored": restored, "warnings": warnings, "sites": sites, "databases": dbs})
+	e.startCompose(ctx, m, sites, warn)
+	if panelFile != "" {
+		if err := e.restorePanelSoon(ctx, panelFile); err != nil {
+			warn("panel data: " + err.Error())
+			_ = os.RemoveAll(filepath.Dir(panelFile))
+		} else {
+			restored, panel = append(restored, "panel data"), true
+			if want("sites") && !want("configs") {
+				warn("server configs were not restored: save each website once to write them again")
+			}
+		}
+	} else if m.Panel != "" && !want("panel") {
+		e.Log("the panel's own data is in the backup too and was not restored")
+	}
+	out, _ := json.Marshal(map[string]any{"restored": restored, "warnings": warnings, "sites": sites, "databases": dbs, "mail": mail, "panel": panel})
 	return out, nil
 }
 
@@ -562,29 +618,18 @@ func (e *Executor) restoreFullSite(ctx context.Context, s spec.FullSite, r io.Re
 	return e.restoreSiteFiles(ctx, s.User, spec.SiteBase(s.Domain), r)
 }
 
-// restoreDatabaseFrom imports a dump read from r.
-func (e *Executor) restoreDatabaseFrom(ctx context.Context, b spec.BackupJob, r io.Reader, label string) error {
-	var c *exec.Cmd
-	if b.Engine == "mysql" {
-		gz, err := gzip.NewReader(r)
-		if err != nil {
-			return errors.New("the dump is not a valid gzip file")
-		}
-		c = mysqlImport(ctx, b.DBName, gz)
-	} else {
-		c = exec.CommandContext(ctx, "runuser", "-u", "postgres", "--", "pg_restore", "--clean", "--if-exists", "--no-owner",
-			"--no-privileges", "--role="+b.DBUser, "--single-transaction", "-d", b.DBName)
-		c.Stdin = r
-	}
-	e.Log("$ " + strings.Join(c.Args, " ") + " < " + label)
-	var out bytes.Buffer
-	c.Stdout, c.Stderr = &out, &out
-	err := c.Run()
-	e.logOutput(out.String())
+// replaceFullDatabase imports a dump over the current contents, which come back if it fails.
+func (e *Executor) replaceFullDatabase(ctx context.Context, b spec.BackupJob, r io.Reader, label string) error {
+	dir, err := os.MkdirTemp(e.backupBase(), ".db-")
 	if err != nil {
-		return errors.New("import failed; see the log above")
+		return err
 	}
-	return nil
+	defer os.RemoveAll(dir)
+	prev := filepath.Join(dir, "previous"+backupExt(b))
+	if err := e.backupDatabase(ctx, b, prev); err != nil {
+		return errors.New("the current contents could not be saved first, so nothing was changed")
+	}
+	return e.replaceDatabase(ctx, b, r, label, prev)
 }
 
 // configAllowed reports whether a member of config.tar.gz may be written: only paths
@@ -625,8 +670,9 @@ func configAllowed(h *tar.Header) bool {
 	return false
 }
 
-// restoreConfigs checks every member of config.tar.gz, then extracts it over /.
-func (e *Executor) restoreConfigs(ctx context.Context, r io.Reader) error {
+// restoreConfigs checks every member of config.tar.gz, then extracts it over /. App settings
+// are left out of that and applied one by one.
+func (e *Executor) restoreConfigs(ctx context.Context, r io.Reader, apps []fullApp, warn func(string)) error {
 	tmp, err := os.CreateTemp(e.backupBase(), ".config-")
 	if err != nil {
 		return err
@@ -645,6 +691,7 @@ func (e *Executor) restoreConfigs(ctx context.Context, r io.Reader) error {
 	}
 	tr := tar.NewReader(gz)
 	n := 0
+	tuning := map[string][]byte{}
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -656,6 +703,11 @@ func (e *Executor) restoreConfigs(ctx context.Context, r io.Reader) error {
 		if !configAllowed(h) {
 			return fmt.Errorf("refusing %q: not a file KitePanel manages", h.Name)
 		}
+		if p := "/" + path.Clean(strings.TrimPrefix(h.Name, "./")); h.Typeflag == tar.TypeReg && isTuning(p) {
+			if tuning[p], err = io.ReadAll(io.LimitReader(tr, 1<<20)); err != nil {
+				return errors.New("damaged config archive")
+			}
+		}
 		n++
 	}
 	if e.DryRun {
@@ -666,7 +718,11 @@ func (e *Executor) restoreConfigs(ctx context.Context, r io.Reader) error {
 	if fileExists(webKeyFile) { // websites that are already here use it
 		args = append(args, "--exclude="+strings.TrimPrefix(webKeyFile, "/"))
 	}
+	for p := range tuning {
+		args = append(args, "--exclude="+strings.TrimPrefix(p, "/"))
+	}
 	err = e.cmd(ctx, "tar", args...)
+	e.restoreTuning(ctx, tuning, apps, warn)
 	fixConfigModes(appConfDir, "/etc/systemd/system", cronFile) // backups of older versions
 	return err
 }
@@ -697,6 +753,9 @@ func (e *Executor) reloadAfterRestore(ctx context.Context, warnings *[]string) {
 	if fileExists(sshDropIn) || fileExists(sftpDropIn) {
 		try([]string{"sshd", "-t"}, []string{"systemctl", "reload", "ssh"})
 	}
+	if !e.DryRun && ufwStatus(ctx).Active {
+		_ = e.cmd(ctx, "ufw", "reload")
+	}
 	if fileExists(jailConfig) && haveCmd("fail2ban-client") {
 		_ = e.cmd(ctx, "fail2ban-client", "reload")
 	}
@@ -705,4 +764,16 @@ func (e *Executor) reloadAfterRestore(ctx context.Context, warnings *[]string) {
 	for _, u := range append(units, webs...) {
 		_ = e.cmd(ctx, "systemctl", "enable", "--now", filepath.Base(u))
 	}
+}
+
+// partsMissed sums up the warnings of a full backup or restore that went through: the job is
+// done, but its owner must know that something was left out.
+func partsMissed(data json.RawMessage) string {
+	var out struct {
+		Warnings []string `json:"warnings"`
+	}
+	if json.Unmarshal(data, &out) != nil || len(out.Warnings) == 0 {
+		return ""
+	}
+	return "not everything went through: " + strings.Join(out.Warnings, "; ")
 }

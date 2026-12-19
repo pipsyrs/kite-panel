@@ -479,6 +479,9 @@ func softwareSourceList(appID, version string) ([]LogSource, error) {
 		s.Path = env.Expand(s.Path)
 		out = append(out, s)
 	}
+	if appID == spec.MailApp {
+		return []LogSource{{ID: "service", Label: "Mail log (Postfix, Dovecot, OpenDKIM)", Units: []string{"postfix", "postfix@-", "dovecot", "opendkim"}}}, nil
+	}
 	if app.Service != "" {
 		if unit := env.Expand(app.Service); serviceRe.MatchString(unit) {
 			out = append(out, LogSource{ID: "service", Label: "Service journal (" + unit + ")", Units: []string{unit}})

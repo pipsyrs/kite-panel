@@ -75,6 +75,10 @@
 - Sessions list and revoke, 2FA recovery codes and policy, password confirmation before sensitive actions (every 15 minutes or once per sign-in)
 - The server agent updates itself with the panel
 
+## Done - v0.31
+- Mail server: mailboxes, forwarders, DKIM, DNS check, Let's Encrypt (Postfix, Dovecot, OpenDKIM)
+- Full server backup as one compressed file; restores are exact and include mail, Compose volumes and panel data
+
 ## Next - v0.27
 - **WAF report and export per period**: CSV/PDF per month or year from the permanent history, for audits
 - **One-click WordPress / Laravel**: website, database, download, `wp-config.php`/`.env` and SSL in one step
@@ -82,6 +86,7 @@
 
 ## Next
 - **Disk usage per website**, with an optional quota and alert
+- **Webmail** for the mail server
 - **SFTP as an off-site backup target** (next to S3-compatible storage)
 - **phpMyAdmin single sign-on** from the panel
 - Nginx snippets per website as a separate include (today: the full per-website config editor)

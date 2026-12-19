@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -48,6 +49,7 @@ type Updater struct {
 	BinPath string
 	Member  string // file in the release tarball that replaces BinPath
 	APIBase string // GitHub API root; tests point it elsewhere
+	WebBase string // GitHub itself
 	client  *http.Client
 }
 
@@ -60,7 +62,7 @@ func New(repo, current string) *Updater {
 func ForMember(repo, current, member string) *Updater {
 	bin, _ := os.Executable()
 	bin, _ = filepath.EvalSymlinks(bin)
-	return &Updater{Repo: repo, Current: current, BinPath: bin, Member: member, APIBase: "https://api.github.com", client: &http.Client{Timeout: 5 * time.Minute}}
+	return &Updater{Repo: repo, Current: current, BinPath: bin, Member: member, APIBase: "https://api.github.com", WebBase: "https://github.com", client: &http.Client{Timeout: 5 * time.Minute}}
 }
 
 // AgentMember is the agent's file name in the release tarball.
@@ -91,6 +93,30 @@ type ghRelease struct {
 		Name string `json:"name"`
 		URL  string `json:"browser_download_url"`
 	} `json:"assets"`
+}
+
+var tagPathRe = regexp.MustCompile(`/releases/tag/v([0-9][0-9A-Za-z.+-]{0,60})$`)
+
+// NewestTag returns the version of the newest stable release from where GitHub's
+// /releases/latest points. It costs no API request; Latest has the details.
+func (u *Updater) NewestTag(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u.WebBase+"/"+u.Repo+"/releases/latest", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "KitePanel")
+	c := *u.client
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := c.Do(req)
+	if err != nil {
+		return "", err
+	}
+	res.Body.Close()
+	m := tagPathRe.FindStringSubmatch(res.Header.Get("Location"))
+	if m == nil {
+		return "", fmt.Errorf("github: no newest release (HTTP %d)", res.StatusCode)
+	}
+	return m[1], nil
 }
 
 // Latest returns the newest release for the channel ("stable" or "beta").

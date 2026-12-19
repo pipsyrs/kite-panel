@@ -122,7 +122,7 @@ const (
 )
 
 // FullParts can be restored independently.
-var FullParts = []string{"sites", "databases", "configs"}
+var FullParts = []string{"sites", "databases", "mail", "configs", "panel"}
 
 type FullSite struct {
 	Domain string          `json:"domain"`
@@ -138,12 +138,18 @@ type FullDB struct {
 	Record json.RawMessage `json:"record,omitempty"`
 }
 
+// FullMail marks that the mail server is in the backup; Records are the panel's rows.
+type FullMail struct {
+	Records json.RawMessage `json:"records,omitempty"`
+}
+
 const maxRecord = 1 << 20
 
 type FullBackupJob struct {
 	Sites     []FullSite `json:"sites"`
 	Databases []FullDB   `json:"databases"`
 	PanelFile string     `json:"panel_file,omitempty"` // panel backup made just before (absolute path)
+	Mail      *FullMail  `json:"mail,omitempty"`
 	Keep      int        `json:"keep,omitempty"`
 	// restore
 	File  string   `json:"file,omitempty"`
@@ -186,7 +192,7 @@ func (j *FullBackupJob) Validate(restore bool) error {
 	if !restore {
 		return nil
 	}
-	if !ValidBackupFile(j.File) || !strings.HasPrefix(j.File, FullBackupName+"_") || !strings.HasSuffix(j.File, ".tar") {
+	if !ValidBackupFile(j.File) || !strings.HasPrefix(j.File, FullBackupName+"_") || !(strings.HasSuffix(j.File, ".tar.gz") || strings.HasSuffix(j.File, ".tar")) {
 		return errors.New("invalid backup file")
 	}
 	if len(j.Parts) == 0 {

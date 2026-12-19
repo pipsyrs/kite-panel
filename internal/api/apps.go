@@ -117,6 +117,8 @@ func (s *Server) appPurged(ctx context.Context, j *store.Job, res protocol.JobRe
 		if err := s.store.DropFTPLogins(ctx); err != nil {
 			slog.Error("forget FTP accounts", "err", err)
 		}
+	case spec.MailApp:
+		s.forgetMail(ctx)
 	case "nginx", "php", "phpmyadmin", "pgadmin":
 		s.dbToolsPurged(ctx, in.App, in.Version)
 	}

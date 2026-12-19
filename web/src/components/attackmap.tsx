@@ -103,24 +103,25 @@ export function LiveAttackMap({ counts, block }: { counts: Record<string, number
   const merged = { ...counts }
   for (const [cc, n] of Object.entries(extra)) merged[cc] = (merged[cc] ?? 0) + n
 
-  const overlay = (
+  // Sizes are divided by the zoom, so arcs and the marker look the same at every zoom.
+  const overlay = (z: number) => (
     <>
       {arcs.map((a) => {
-        const style = { '--c': a.color, '--d': `${a.delay}ms` } as React.CSSProperties
+        const style = { '--c': a.color, '--d': `${a.delay}ms`, '--z': z } as React.CSSProperties
         const hitDelay = { ...style, '--d': `${a.delay + ARC_MS / 2}ms` } as React.CSSProperties
         return (
           <g key={a.id}>
-            {a.from && <circle cx={a.from[0]} cy={a.from[1]} r={9} className="kp-arc-ring" style={style} />}
+            {a.from && <circle cx={a.from[0]} cy={a.from[1]} r={9 / z} className="kp-arc-ring" style={style} />}
             {a.from && server && <path d={arcPath(a.from, server)} pathLength={1} className="kp-arc-line" style={style} />}
-            {server && <circle cx={server[0]} cy={server[1]} r={14} className="kp-arc-ring" style={a.from ? hitDelay : style} />}
+            {server && <circle cx={server[0]} cy={server[1]} r={14 / z} className="kp-arc-ring" style={a.from ? hitDelay : style} />}
           </g>
         )
       })}
       {server && (
         <g>
-          <circle cx={server[0]} cy={server[1]} r={12} fill="none" stroke="var(--kp-fg)" strokeWidth={1} className="kp-server-ping" />
-          <circle cx={server[0]} cy={server[1]} r={3.5} fill="var(--kp-fg)" stroke="var(--kp-surface)" strokeWidth={1.5} />
-          <text x={server[0]} y={server[1] - 9} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--kp-fg)" stroke="var(--kp-surface)" strokeWidth={3} paintOrder="stroke">
+          <circle cx={server[0]} cy={server[1]} r={12 / z} fill="none" stroke="var(--kp-fg)" strokeWidth={1 / z} className="kp-server-ping" />
+          <circle cx={server[0]} cy={server[1]} r={3.5 / z} fill="var(--kp-fg)" stroke="var(--kp-surface)" strokeWidth={1.5 / z} />
+          <text x={server[0]} y={server[1] - 9 / z} textAnchor="middle" fontSize={11 / z} fontWeight={600} fill="var(--kp-fg)" stroke="var(--kp-surface)" strokeWidth={3 / z} paintOrder="stroke">
             {t('Your server')}
           </text>
         </g>

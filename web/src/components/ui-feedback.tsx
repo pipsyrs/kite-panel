@@ -59,6 +59,20 @@ export function EmptyState({ icon, title, description, action }: { icon: ReactNo
   )
 }
 
+/** How full something is: below 70% is fine, from 90% it needs attention now. */
+export const severity = (v: number) => (v >= 90 ? 'danger' : v >= 70 ? 'warn' : 'ok')
+
+/** Bare capacity bar, green → yellow → red. The value must be printed next to it. */
+export function CapacityBar({ label, value }: { label: string; value: number }) {
+  const v = Math.max(0, Math.min(100, value))
+  const fill = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger' }[severity(v)]
+  return (
+    <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={label} aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
+      <div className={cx('h-full w-full origin-left rounded-full transition-[translate,background-color] duration-1000 ease-out', fill)} style={{ translate: `${v - 100}% 0` }} />
+    </div>
+  )
+}
+
 /** Horizontal meter: fill shows severity (primary → warning → critical), value always printed. */
 export function Meter({ label, value, detail }: { label: string; value: number; detail?: string }) {
   const v = Math.max(0, Math.min(100, value))

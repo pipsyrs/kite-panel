@@ -167,6 +167,7 @@ const (
 
 	ReqAppFile         = "app.file"         // read a catalog-listed config file
 	ReqAppAvailability = "app.availability" // versions of an app this host cannot install
+	ReqMailStatus      = "mail.status"      // services, certificate, DKIM records and mailbox sizes
 	ReqSiteStats       = "site.stats"       // request statistics from a website's access log
 	ReqSiteTraffic     = "site.traffic"     // 24h request counts for many websites at once
 	ReqBackupList      = "backup.list"

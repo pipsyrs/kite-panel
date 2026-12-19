@@ -4,7 +4,7 @@ import { CleanMenu } from '../components/cleanup'
 import { DownloadsMenu } from '../components/downloads'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import { ChevronsLeft, ChevronsRight, Languages, LogOut, Menu, Monitor, Moon, Sun, UserCircle, X } from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, LogOut, Menu, Monitor, Moon, Sun, UserCircle, X } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { navGroups } from './nav'
 import { CommandPalette } from '../components/commandpalette'
@@ -110,9 +110,32 @@ function ThemeMenu() {
   )
 }
 
+/** One button per language, always visible in the top bar. */
+function LanguageToggle() {
+  const { lang, setLang, t } = useI18n()
+  return (
+    <div role="radiogroup" aria-label={t('Language')} className="flex items-center rounded-lg border border-border bg-surface-2 p-0.5">
+      {languages.map((l) => (
+        <button
+          key={l.id}
+          type="button"
+          role="radio"
+          aria-checked={lang === l.id}
+          aria-label={l.label}
+          title={l.label}
+          onClick={() => setLang(l.id)}
+          className={cx('flex h-7 items-center justify-center rounded-md px-1.5 text-xs font-semibold uppercase transition-colors', lang === l.id ? 'bg-surface text-fg shadow-sm' : 'text-subtle hover:text-fg')}
+        >
+          {l.id}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function UserMenu() {
   const { me, logout } = useAuth()
-  const { lang, setLang, t } = useI18n()
+  const t = useT()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -155,26 +178,6 @@ function UserMenu() {
             <span className="text-[13px]">{t('Theme')}</span>
             <ThemeMenu />
           </div>
-          <div className="my-1 border-t border-border" role="none" />
-          <div className="flex items-center gap-2 px-3 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-subtle uppercase" role="none">
-            <Languages className="size-3.5" aria-hidden /> {t('Language')}
-          </div>
-          {languages.map((l) => (
-            <button
-              key={l.id}
-              role="menuitemradio"
-              aria-checked={lang === l.id}
-              type="button"
-              onClick={() => {
-                setLang(l.id)
-                setOpen(false)
-              }}
-              className={cx('flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm hover:bg-surface-2', lang === l.id && 'font-medium text-primary-text')}
-            >
-              {l.label}
-              {lang === l.id && <span className="size-1.5 rounded-full bg-primary" aria-hidden />}
-            </button>
-          ))}
           <div className="my-1 border-t border-border" role="none" />
           <button
             role="menuitem"
@@ -279,6 +282,7 @@ export function AppLayout() {
           <DownloadsMenu />
           <RepairMenu />
           <CleanMenu />
+          <LanguageToggle />
           <div className="hidden sm:block">
             <ThemeMenu />
           </div>

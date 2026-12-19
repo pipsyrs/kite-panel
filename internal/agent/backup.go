@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -308,7 +309,7 @@ type extractFunc func(stageDir string) error
 
 func (e *Executor) tarExtract(ctx context.Context, site string, f io.Reader) extractFunc {
 	return func(stageDir string) error {
-		return e.asSite(ctx, site, f, "tar", "--extract", "--gzip", "--file", "-", "--no-same-owner", "-C", stageDir)
+		return e.asSite(ctx, site, f, "tar", "--extract", "--gzip", "--file", "-", "--no-same-owner", "--preserve-permissions", "-C", stageDir)
 	}
 }
 
@@ -389,7 +390,68 @@ func (e *Executor) restoreDatabase(ctx context.Context, b spec.BackupJob, path s
 		return err
 	}
 	defer f.Close()
-	return e.importDatabase(ctx, b, f, path)
+	// Safety copy of the current contents first, as for websites.
+	raw, err := e.Backup(ctx, spec.BackupJob{Kind: "database", Engine: b.Engine, DBName: b.DBName, DBUser: b.DBUser})
+	if err != nil {
+		return fmt.Errorf("could not back up the current contents first: %w", err)
+	}
+	if spec.UploadedBackup(path) {
+		return e.importDatabase(ctx, b, f, path) // may hold only some tables: the others stay
+	}
+	var made struct {
+		File string `json:"file"`
+	}
+	if err := json.Unmarshal(raw, &made); err != nil {
+		return err
+	}
+	return e.replaceDatabase(ctx, b, f, path, filepath.Join(filepath.Dir(path), made.File))
+}
+
+// replaceDatabase imports a backup made by KitePanel into an emptied database, so tables made
+// after it do not stay. When the import fails, the contents saved in prev are put back.
+func (e *Executor) replaceDatabase(ctx context.Context, b spec.BackupJob, r io.Reader, name, prev string) error {
+	if err := e.emptyDatabase(ctx, b); err != nil {
+		return err
+	}
+	err := e.importDatabase(ctx, b, r, name)
+	if err == nil {
+		return nil
+	}
+	e.Log("putting the previous contents back")
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Hour) // also after a stopped job
+	defer cancel()
+	f, oerr := os.Open(prev)
+	if oerr != nil {
+		return err
+	}
+	defer f.Close()
+	if e.emptyDatabase(cctx, b) != nil || e.importDatabase(cctx, b, f, prev) != nil {
+		return errors.New("the import failed and the previous contents could not be put back; see the log above")
+	}
+	return errors.New("the import failed, so the previous contents were put back; see the log above")
+}
+
+var charsetRe = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
+// emptyDatabase drops and recreates a database; its user and their rights stay.
+func (e *Executor) emptyDatabase(ctx context.Context, b spec.BackupJob) error {
+	name, args := dbClient(b.Engine)
+	if b.Engine == "postgresql" {
+		return e.sqlExec(ctx, name, args, []string{
+			fmt.Sprintf(`DROP DATABASE IF EXISTS "%s" WITH (FORCE);`, b.DBName),
+			fmt.Sprintf(`CREATE DATABASE "%s" OWNER "%s" ENCODING 'UTF8';`, b.DBName, b.DBUser),
+			fmt.Sprintf(`REVOKE ALL ON DATABASE "%s" FROM PUBLIC;`, b.DBName),
+		})
+	}
+	charset, collation := "utf8mb4", "utf8mb4_unicode_ci"
+	out, err := dbQuery(ctx, b.Engine, fmt.Sprintf("SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='%s'", b.DBName))
+	if f := strings.Fields(out); err == nil && len(f) == 2 && charsetRe.MatchString(f[0]) && charsetRe.MatchString(f[1]) {
+		charset, collation = f[0], f[1]
+	}
+	return e.sqlExec(ctx, name, args, []string{
+		fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", b.DBName),
+		fmt.Sprintf("CREATE DATABASE `%s` CHARACTER SET %s COLLATE %s;", b.DBName, charset, collation),
+	})
 }
 
 // mysqlImport loads a dump as the database superuser. Binary mode turns off the client's own

@@ -8,7 +8,7 @@ import (
 )
 
 func TestCatalogIntegrity(t *testing.T) {
-	ops := map[string]bool{"apt_key": true, "apt_source": true, "apt_install": true, "apt_upgrade": true, "apt_remove": true, "service": true, "download": true, "node_dist": true, "go_dist": true, "exec": true, "pgadmin": true, "pureftpd": true, "remove_dir": true, "remove_file": true}
+	ops := map[string]bool{"apt_key": true, "apt_source": true, "apt_install": true, "apt_upgrade": true, "apt_remove": true, "service": true, "download": true, "node_dist": true, "go_dist": true, "exec": true, "pgadmin": true, "pureftpd": true, "mailserver": true, "remove_dir": true, "remove_file": true}
 	for _, a := range Default.Apps {
 		if len(a.Versions) == 0 || len(a.Install) == 0 || len(a.Remove) == 0 {
 			t.Errorf("%s: missing versions or recipes", a.ID)

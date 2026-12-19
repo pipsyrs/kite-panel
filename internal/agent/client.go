@@ -354,6 +354,9 @@ func (a *Agent) runJob(ctx context.Context, id string, job protocol.Job, send fu
 		recoverDpkg(ctx, log)
 	}
 	res := protocol.JobResult{OK: err == nil, Data: data, Stopped: stopped}
+	if err == nil && (job.Action == spec.ActionFullBackup || job.Action == spec.ActionFullRestore) {
+		res.Error = partsMissed(data)
+	}
 	if err != nil {
 		res.Error = err.Error()
 		log("ERROR: " + err.Error())
@@ -449,6 +452,9 @@ func addServiceStatus(ctx context.Context, apps []protocol.InstalledApp, simulat
 		}
 		if j < len(lines) {
 			apps[i].Status = strings.TrimSpace(lines[j])
+		}
+		if apps[i].ID == spec.MailApp && apps[i].Status == "active" {
+			apps[i].Status = mailRunning(ctx) // three programs: one that is down stops mail
 		}
 	}
 }

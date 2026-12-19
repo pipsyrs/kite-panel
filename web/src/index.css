@@ -132,7 +132,7 @@
 .kp-arc-line {
   fill: none;
   stroke: var(--c);
-  stroke-width: 1.6;
+  stroke-width: calc(1.6px / var(--z, 1));
   stroke-linecap: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
@@ -141,7 +141,7 @@
 .kp-arc-ring {
   fill: none;
   stroke: var(--c);
-  stroke-width: 2;
+  stroke-width: calc(2px / var(--z, 1));
   transform-box: fill-box;
   transform-origin: center;
   opacity: 0;

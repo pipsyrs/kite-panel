@@ -81,6 +81,10 @@ func TestBackupUpload(t *testing.T) {
 		t.Fatalf("full: %v %v", res, err)
 	}
 
+	if res, err := sendUpload(t, r, uploadReq{Kind: "full", Name: "server", ID: "0123456789abcdeb"}, []byte(gzBytes(string(fullTar()))), 512); err != nil || !strings.HasSuffix(res["file"].(string), "-up.tar.gz") {
+		t.Fatalf("full: %v %v", res, err)
+	}
+
 	bad := []struct {
 		name string
 		q    uploadReq

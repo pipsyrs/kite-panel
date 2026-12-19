@@ -114,6 +114,15 @@ func (e *Executor) Do(ctx context.Context, job protocol.Job) (json.RawMessage, e
 			return nil, err
 		}
 		return e.Clean(ctx, j)
+	case spec.ActionMailSync, spec.ActionMailCert:
+		var j spec.MailJob
+		if err := decode(&j); err != nil {
+			return nil, err
+		}
+		if job.Action == spec.ActionMailCert {
+			return nil, e.MailCert(ctx, j)
+		}
+		return nil, e.MailSync(ctx, j)
 	case spec.ActionFTPServer:
 		var f spec.FTPServer
 		if err := decode(&f); err != nil {
@@ -238,14 +247,20 @@ func (e *Executor) ServiceControl(ctx context.Context, s spec.Service) error {
 	if op == "reload" {
 		op = "reload-or-restart"
 	}
-	if err := e.cmd(ctx, "systemctl", op, name); err != nil {
-		e.logJournal(ctx, name)
-		return fmt.Errorf("systemctl %s %s failed: the job log shows why", s.Op, name)
+	names := []string{name}
+	if s.App == spec.MailApp {
+		names = mailServices
 	}
-	if s.Op == "start" {
-		_ = e.cmd(ctx, "systemctl", "enable", name)
-	} else if s.Op == "stop" {
-		_ = e.cmd(ctx, "systemctl", "disable", name)
+	for _, name := range names {
+		if err := e.cmd(ctx, "systemctl", op, name); err != nil {
+			e.logJournal(ctx, name)
+			return fmt.Errorf("systemctl %s %s failed: the job log shows why", s.Op, name)
+		}
+		if s.Op == "start" {
+			_ = e.cmd(ctx, "systemctl", "enable", name)
+		} else if s.Op == "stop" {
+			_ = e.cmd(ctx, "systemctl", "disable", name)
+		}
 	}
 	return nil
 }

@@ -63,7 +63,7 @@ func TestRestoreConfigsRefusesForeignFiles(t *testing.T) {
 	tw.Close()
 	gz.Close()
 	e := NewExecutor(OSInfo{ID: "ubuntu"}, true, func(string) {})
-	if err := e.restoreConfigs(context.Background(), &buf); err == nil || !strings.Contains(err.Error(), "sudoers") {
+	if err := e.restoreConfigs(context.Background(), &buf, nil, func(string) {}); err == nil || !strings.Contains(err.Error(), "sudoers") {
 		t.Fatalf("foreign file accepted: %v", err)
 	}
 }
@@ -97,7 +97,11 @@ func TestFullBackupRoundTripDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr := tar.NewReader(f)
+	gz, err := gzip.NewReader(f) // one compressed file
+	if err != nil || !strings.HasSuffix(res.File, ".tar.gz") {
+		t.Fatalf("%s is not gzip: %v", res.File, err)
+	}
+	tr := tar.NewReader(gz)
 	var names []string
 	for {
 		h, err := tr.Next()

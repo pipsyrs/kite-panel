@@ -6,7 +6,7 @@ import { useLive } from '../lib/live'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import { ago, dateTime } from '../lib/format'
 import type { Job, JobStatus } from '../lib/types'
-import { Alert, Badge, EmptyState, Loading, Modal, Table, useToast } from './ui'
+import { Alert, Badge, cx, EmptyState, Loading, Modal, Table, useToast } from './ui'
 import { tt, useT } from '../lib/i18n'
 import { rowProps } from './datatable'
 
@@ -113,7 +113,7 @@ export function JobLogModal({ jobId, onClose }: { jobId: string | null; onClose:
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <JobStatusBadge status={job.status} />
-            {job.error && <span className="text-[13px] text-danger-text">{job.error}</span>}
+            {job.error && <span className={cx('text-[13px]', job.status === 'success' ? 'text-warn-text' : 'text-danger-text')}>{job.error}</span>}
           </div>
           <pre ref={box} className="h-[360px] overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed text-term-fg" aria-live="polite">
             {lines.length ? lines.join('\n') : jobFinished(job.status) ? t('This task wrote no output.') : t('Waiting for output…')}
@@ -220,7 +220,8 @@ export function useJobToast() {
   return useCallback(
     (j: Job) => {
       const name = describeJob(j)
-      if (j.status === 'success') toast('ok', t('{name}: done', { name }))
+      if (j.status === 'success' && j.error) toast('danger', `${name}: ${j.error}`) // done, but not all of it
+      else if (j.status === 'success') toast('ok', t('{name}: done', { name }))
       else if (j.status === 'stopped') toast('info', t('{name}: cancelled', { name }))
       else toast('danger', j.error ? `${name}: ${j.error}` : t('{name}: failed. See Activity.', { name }))
     },

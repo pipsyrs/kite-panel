@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kitepanel/kitepanel/internal/hub"
 	"github.com/kitepanel/kitepanel/internal/store"
@@ -79,5 +80,40 @@ func TestLatestReleaseCacheAndBroadcast(t *testing.T) {
 	}
 	if n := announcements(); n != 0 {
 		t.Fatalf("announced an installed version")
+	}
+}
+
+// A new release is found through the cheap address check, long before the API answer is old.
+func TestPeekRelease(t *testing.T) {
+	var api atomic.Int32
+	latest := "0.6.7"
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/releases/latest") {
+			http.Redirect(w, r, "/o/r/releases/tag/v"+latest, http.StatusFound)
+			return
+		}
+		api.Add(1)
+		w.Write([]byte(`[{"tag_name":"v` + latest + `","assets":[{"name":"kitepanel_linux_amd64.tar.gz","browser_download_url":"x"},{"name":"kitepanel_linux_amd64.tar.gz.sig","browser_download_url":"y"},{"name":"kitepanel_linux_arm64.tar.gz","browser_download_url":"x"},{"name":"kitepanel_linux_arm64.tar.gz.sig","browser_download_url":"y"}]}]`))
+	}))
+	defer gh.Close()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	up := updater.New("o/r", "0.6.7")
+	up.APIBase, up.WebBase = gh.URL, gh.URL
+	s := &Server{store: st, hub: hub.New(st), updater: up, version: "0.6.7", settings: newSettingsCache(st)}
+	ctx := context.Background()
+	s.peekRelease(ctx) // nothing known yet
+	s.updates.checkedAt = time.Now().Add(-2*updatePeekEvery - time.Second)
+	s.peekRelease(ctx) // same version: no API request
+	if api.Load() != 1 {
+		t.Fatalf("API asked %d times, want 1", api.Load())
+	}
+	latest = "0.6.8"
+	s.peekRelease(ctx)
+	if api.Load() != 2 || s.updates.rel.Version != "0.6.8" {
+		t.Fatalf("new release not found: %d requests, %+v", api.Load(), s.updates.rel)
 	}
 }

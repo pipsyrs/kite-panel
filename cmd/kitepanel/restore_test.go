@@ -72,6 +72,12 @@ func TestExtractPanelFromFullBackup(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(out, "secret.key")); string(b) != "k" {
 		t.Fatal("key not restored")
 	}
+	// Since 0.31 the whole backup is compressed.
+	packed := filepath.Join(dir, "server_20261219-101010.tar.gz")
+	writeTar(t, packed, map[string]string{"manifest.json": "{}", "panel/panel_20261208-101010.tar.gz": string(data)}, []string{"manifest.json", "panel/panel_20261208-101010.tar.gz"})
+	if err := extractPanelBackup(packed, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 	empty := filepath.Join(dir, "server_20261208-101011.tar")
 	f, _ = os.Create(empty)
 	tar.NewWriter(f).Close()
