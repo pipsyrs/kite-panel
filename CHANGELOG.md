@@ -9,6 +9,20 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.31.0] - 2026-12-19
+
+### Added
+- **Mail server** (App Store → Mail Server, then the new **Mail** page). Mailboxes with a size limit, forwarders and a catch-all per domain, on Postfix, Dovecot (IMAP) and OpenDKIM. The page lists the DNS records of each domain (MX, SPF, DKIM, DMARC, reverse DNS) and checks them, gets a Let's Encrypt certificate and tests whether your provider blocks outgoing port 25. Sending needs a login over TLS, a mailbox can only send from its own addresses, and Fail2ban (when installed) bans password guessing. Owners and admins can manage it. There is no webmail yet: use any mail program.
+- **Zoom on the WAF attack map**: buttons, Ctrl + scroll, pinch and drag.
+- **Alert for an incomplete backup.** A full backup or restore that had to leave something out says what, in the task and (for backups) as an alert.
+
+### Changed
+- **A full server backup is now one compressed file**, `server_<time>.tar.gz`, with the panel data inside instead of in a separate panel backup. Older `server_*.tar` files can still be restored.
+- **A full restore brings the server back as it was.** Each website folder and database gets exactly the contents of the backup (files and tables added later are removed), and mail, App Store settings, Docker volumes of Compose websites and, for owners, the panel data are restored too. The archive is checked completely first: a damaged one changes nothing. `kitepanel restore` accepts the full backup file and takes only the panel data from it. FTP passwords are not stored and must be set again for new logins.
+- **Dashboard**: CPU, memory, disk, load and swap are at the very top with a green, yellow or red bar. The Health card is now **Overview**, in third place. Chart lines are curved and glide to new values.
+- **The language switch is in the top bar.**
+- **New versions show up by themselves**, usually within a few minutes of the release; the update window opens once per new version without pressing "Check for updates".
+
 ## [0.30.1] - 2026-12-19
 
 ### Changed
