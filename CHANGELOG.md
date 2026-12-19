@@ -9,6 +9,16 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.31.1] - 2026-12-19
+
+### Changed
+- **Files: the path is one button per folder**, so you can go back to any folder above the open one. From a website's folder, owners and admins can go on up to `/www/wwwroot` and `/`, also with the arrow; that switches from the website to the whole server.
+- **Files: the website list is gone** for everyone who can reach the other websites through the path. Developers with more than one website keep it.
+- **Files: hidden files are always listed**, in grey, instead of behind a checkbox. "Select all" now includes them.
+
+### Fixed
+- **Files: folders showed no size.** Folder sizes now appear shortly after the list. Counting stops after a few seconds: a folder that is not finished by then shows the size counted so far, as `> 1.2 GB`.
+
 ## [0.31.0] - 2026-12-19
 
 ### Added
