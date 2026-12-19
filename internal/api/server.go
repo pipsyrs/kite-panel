@@ -317,6 +317,7 @@ func (s *Server) Handler() http.Handler {
 
 	p("GET /api/files/scopes", auth.PermFiles, s.fileSites)
 	p("GET /api/files", auth.PermFiles, s.filesGet(protocol.ReqFSList))
+	p("GET /api/files/sizes", auth.PermFiles, s.filesGet(protocol.ReqFSSizes))
 	p("GET /api/files/read", auth.PermFiles, s.filesGet(protocol.ReqFSRead))
 	p("GET /api/files/download", auth.PermFiles, s.filesDownload)
 	p("POST /api/files/upload", auth.PermFiles, s.filesUpload)
