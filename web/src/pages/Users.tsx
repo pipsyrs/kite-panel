@@ -272,14 +272,9 @@ export default function Users() {
           </div>
         }
         onClose={() => setResetFor(null)}
-        onConfirm={async () => {
-          try {
-            await api.post(`/users/${resetFor!.id}/password`, { password: newPass })
-            toast('ok', t('Password updated'))
-          } catch (e) {
-            toast('danger', errorMessage(e))
-          }
-        }}
+        confirmDisabled={!newPass || !!panelPasswordError(newPass)}
+        success={t('Password updated')}
+        onConfirm={() => api.post(`/users/${resetFor!.id}/password`, { password: newPass })}
       />
       <ConfirmModal
         open={!!deleting}

@@ -24,8 +24,7 @@ export function ExtrasTab({ site, jobs, onJob, canEdit }: { site: Site; jobs: Op
     setIps(d.maintenance.allow_ips.join('\n'))
   })
 
-  if (res.loading && !res.data) return <Loading />
-  if (!f || !res.data) return <Alert>{res.error ?? t('Could not load these settings')}</Alert>
+  if (!f || !res.data) return res.error ? <Alert>{res.error}</Alert> : <Loading />
   const php = site.type === 'php'
   const allowIPs = ips.split(/[\s,]+/).filter(Boolean)
   const dirty = JSON.stringify({ ...f, maintenance: { ...f.maintenance, allow_ips: allowIPs } }) !== JSON.stringify(res.data)
@@ -129,7 +128,7 @@ export function ExtrasTab({ site, jobs, onJob, canEdit }: { site: Site; jobs: Op
           {f.redirects.map((r, i) => (
             <div key={i} className="grid gap-2 rounded-lg border border-border p-3 md:grid-cols-[1fr_1fr_auto_auto] md:items-center md:border-0 md:p-0">
               <Input className="font-mono" aria-label={t('From path')} placeholder="/old-page" value={r.from} disabled={!canEdit} onChange={(e) => setRedirect(i, { from: e.target.value })} />
-              <Input className="font-mono" aria-label={t('To')} placeholder="/new-page or https://…" value={r.to} disabled={!canEdit} onChange={(e) => setRedirect(i, { to: e.target.value })} />
+              <Input className="font-mono" aria-label={t('To')} placeholder={t('/new-page or https://…')} value={r.to} disabled={!canEdit} onChange={(e) => setRedirect(i, { to: e.target.value })} />
               <Select aria-label={t('Type')} value={r.code} disabled={!canEdit} onChange={(e) => setRedirect(i, { code: Number(e.target.value) })} className="md:w-44">
                 <option value={301}>{t('301 permanent')}</option>
                 <option value={302}>{t('302 temporary')}</option>

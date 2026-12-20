@@ -11,6 +11,10 @@ import { cx, Button, IconButton } from './ui-core'
 // Open modals, newest last: only the top one takes keys, so a confirm over a modal works.
 const modalStack: object[] = []
 
+/** What Tab reaches inside root: enabled and visible. */
+const focusable = (root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLElement>(':is(button, input, select, textarea):not(:disabled, [tabindex="-1"]), [href], [tabindex]:not([tabindex="-1"])')].filter((e) => e.getClientRects().length > 0)
+
 export function Modal({
   open,
   onClose,
@@ -48,17 +52,19 @@ export function Modal({
       if (!keyboardRef.current || modalStack[modalStack.length - 1] !== token) return
       if (e.key === 'Escape') closeRef.current?.()
       if (e.key === 'Tab' && ref.current) {
-        const f = ref.current.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+        const f = focusable(ref.current)
         if (!f.length) {
           ref.current.focus()
           return e.preventDefault()
         }
         const first = f[0]
         const last = f[f.length - 1]
-        if (e.shiftKey && document.activeElement === first) {
+        // The focus is nowhere after the focused button was disabled or removed.
+        const lost = document.activeElement === document.body || document.activeElement === ref.current
+        if (e.shiftKey && (lost || document.activeElement === first)) {
           last.focus()
           e.preventDefault()
-        } else if (!e.shiftKey && document.activeElement === last) {
+        } else if (!e.shiftKey && (lost || document.activeElement === last)) {
           first.focus()
           e.preventDefault()
         }
@@ -66,7 +72,7 @@ export function Modal({
     }
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
-    setTimeout(() => (ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not([data-close])') ?? ref.current)?.focus(), 0)
+    setTimeout(() => ref.current && (focusable(ref.current).find((e) => e.matches('input, select, textarea, button:not([data-close])')) ?? ref.current).focus(), 0)
     return () => {
       document.removeEventListener('keydown', onKey)
       modalStack.splice(modalStack.indexOf(token), 1)

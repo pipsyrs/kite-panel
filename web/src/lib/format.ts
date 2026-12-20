@@ -55,6 +55,11 @@ export function timeOnly(ms: number): string {
   return new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
+/** Chart axis label: the time of day for a range up to a day, the date for a longer one. */
+export function chartTime(unix: number, hours: number): string {
+  return hours <= 24 ? clock(unix) : new Date(unix * 1000).toLocaleDateString(locale(), { month: 'short', day: 'numeric' })
+}
+
 export function clock(unix: number): string {
   return new Date(unix * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
 }

@@ -93,7 +93,7 @@ func (s *Server) createFTP(w http.ResponseWriter, r *http.Request) {
 		in.Password = randomPassword()
 	}
 	acc := spec.FTPAccount{Username: strings.ToLower(strings.TrimSpace(in.Username)), SiteUser: site.SysUser, Domain: site.Domain, SFTP: in.SFTP, FTP: in.FTP}
-	if err := acc.Validate(); err != nil {
+	if err := acc.ValidateNew(); err != nil {
 		writeErr(w, 422, err.Error())
 		return
 	}

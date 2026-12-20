@@ -9,7 +9,7 @@ import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle, usePollWhile } from '../lib/hooks'
 import { jobDone, useLive } from '../lib/live'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
-import { bytes, dateTime } from '../lib/format'
+import { bytes, chartTime, dateTime } from '../lib/format'
 import type { AppStatus, Job, Server, Site } from '../lib/types'
 import { canChooseWeb, formToBody, isAppType, runsApp, SiteFields, siteToForm, webServerName, type SiteFormValue } from '../components/siteform'
 import { DeleteSiteModal } from '../components/sitedelete'
@@ -74,7 +74,7 @@ function SettingsTab({ site, server, jobs, onJob }: { site: Site; server?: Serve
             </Field>
           )}
           <Field label={t('Linux user')} hint={site.type === 'compose' ? t('Owns the website files and runs its cron jobs. The containers run under Docker.') : isAppType(site.type) ? t('The app, its build and this website\'s cron jobs run as this user.') : t('PHP and this website\'s cron jobs run as this user.')}>
-            <CopyField value={`kp${site.id}`} />
+            <CopyField value={site.sys_user} />
           </Field>
           <Field label={t('Logs')}>
             <CopyField value={`/var/log/kitepanel/sites/${site.domain}/`} />
@@ -168,7 +168,7 @@ function SSLTab({ site, server, jobs, onJob }: { site: Site; server?: Server; jo
   const [wildcard, setWildcard] = useState(site.ssl_dns ? !!site.wildcard : true)
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
-  const dns = useApi<{ accounts: DNSAccount[]; providers: Record<string, string> }>('/dns-accounts')
+  const dns = useApi<{ accounts: DNSAccount[]; providers: Record<string, string> }>(can('sites.manage') ? '/dns-accounts' : null)
   const issuing = jobs.running('site.ssl')
   const applying = jobs.running('site.apply')
   const hasCertbot = server?.apps.some((a) => a.id === 'certbot')
@@ -205,7 +205,7 @@ function SSLTab({ site, server, jobs, onJob }: { site: Site; server?: Server; jo
           <div className="flex flex-wrap items-center gap-3">
             <SSLBadge site={site} />
             {site.wildcard && <Badge tone="primary">{t('Wildcard')}</Badge>}
-            {site.ssl_expires_at && <span className="text-[13px] text-muted">expires {dateTime(site.ssl_expires_at)}</span>}
+            {site.ssl_expires_at && <span className="text-[13px] text-muted">{t('expires {date}', { date: dateTime(site.ssl_expires_at) })}</span>}
           </div>
           {!hasCertbot && <Alert tone="info">{t('Install Certbot from the App Store (Security) to request certificates.')}</Alert>}
           {manage && (
@@ -311,7 +311,7 @@ function LogsTab({ site }: { site: Site }) {
         {res.error ? (
           <Alert>{res.error}</Alert>
         ) : (
-          <pre className="h-[420px] overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed whitespace-pre text-term-fg">{res.data?.text || (res.loading ? t('Loading…') : t('The log is empty.'))}</pre>
+          <pre className="h-[420px] overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed whitespace-pre text-term-fg">{(!res.stale && res.data?.text) || (res.loading ? t('Loading…') : t('The log is empty.'))}</pre>
         )}
       </div>
     </Card>
@@ -353,7 +353,7 @@ function AppTab({ site, jobs, onJob, web = false, children }: { site: Site; jobs
       <Card>
         <CardHeader
           title={web ? name : t('App process')}
-          description={web ? t('Runs for this website only, on 127.0.0.1:{port} behind Nginx.', { port: site.web_port ?? '' }) : <>{t('Runs')} <code className="font-mono text-xs">{site.app_command}</code> in <code className="font-mono text-xs">app/</code> {t('as kp{id} on 127.0.0.1:{app_port}.', { id: site.id, app_port: site.app_port })}</>}
+          description={web ? t('Runs for this website only, on 127.0.0.1:{port} behind Nginx.', { port: site.web_port ?? '' }) : <>{t('Runs')} <code className="font-mono text-xs">{site.app_command}</code> {t('in')} <code className="font-mono text-xs">{sitePath(site)}</code> {t('as {user} on 127.0.0.1:{app_port}.', { user: site.sys_user, app_port: site.app_port })}</>}
           actions={
             <Button size="sm" variant="ghost" icon={<RefreshCw className="size-3.5" />} loading={status.loading} onClick={status.reload}>
               {t('Refresh')}
@@ -579,10 +579,7 @@ function MonitoringTab({ site }: { site: Site }) {
   const res = useApi<SiteStats>(`/sites/${site.id}/stats?hours=${hours}`)
   const updatedAt = useLive(res.reload, { every: Number(hours) > 24 ? 60_000 : 15_000 })
   const st = res.data
-  const fmtX = (t: number) => {
-    const d = new Date(t * 1000)
-    return Number(hours) <= 24 ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' })
-  }
+  const fmtX = (t: number) => chartTime(t, Number(hours))
   const pct = (n: number) => (st?.requests ? `${((n / st.requests) * 100).toFixed(1)}%` : '0%')
   const classes: Count[] = st ? [2, 3, 4, 5].map((d) => ({ key: `${d}xx`, count: st.status[d] ?? 0 })) : []
   const classLabel: Record<string, string> = { '2xx': '2xx · Success', '3xx': '3xx · Redirect', '4xx': '4xx · Client error', '5xx': '5xx · Server error' }
@@ -607,7 +604,7 @@ function MonitoringTab({ site }: { site: Site }) {
             <StatTile label={tr('Requests')} value={st.requests.toLocaleString()} sub={tt('{n} per minute', { n: (st.requests / (Number(hours) * 60)).toFixed(st.requests / (Number(hours) * 60) < 10 ? 1 : 0) })} />
             <StatTile label={tr('Visitors')} value={st.visitors.toLocaleString()} sub={tt("unique IP addresses")} />
             <StatTile label={tr('Bandwidth')} value={bytes(st.bytes)} sub={tt("sent to visitors")} />
-            <StatTile label={tr('Server errors')} value={(st.status[5] ?? 0).toLocaleString()} sub={`${pct(st.status[5] ?? 0)} of requests (5xx)`} />
+            <StatTile label={tr('Server errors')} value={(st.status[5] ?? 0).toLocaleString()} sub={tr('{pct} of requests (5xx)', { pct: pct(st.status[5] ?? 0) })} />
           </div>
           <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
             <Card className="p-5">
@@ -630,7 +627,7 @@ function MonitoringTab({ site }: { site: Site }) {
             </Card>
             <Card>
               <CardHeader title={tr('Responses')} />
-              <Ranked items={classes} label={(c) => `${classLabel[c.key]} · ${pct(c.count)}`} />
+              <Ranked items={classes} label={(c) => `${tt(classLabel[c.key])} · ${pct(c.count)}`} />
             </Card>
             <Card>
               <CardHeader title={tr('Status codes')} />

@@ -9,6 +9,19 @@ const sysPass = /^[A-Za-z0-9!@#%^*_+=.,:~-]{12,64}$/
 const ftpUser = /^[a-z][a-z0-9_]{2,31}$/
 const panelUser = /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$/
 const reserved = new Set(['mysql', 'information_schema', 'performance_schema', 'sys', 'root', 'postgres', 'template0', 'template1', 'admin', 'debian-sys-maint'])
+// Names of system services (internal/spec/ftp.go): no new FTP login may use one.
+const serviceUsers = new Set(
+  `daemon bin sync games man lp mail news uucp proxy www backup list irc gnats nobody apt
+  messagebus syslog tcpdump sshd ssh ntp ntpsec chrony avahi polkitd rtkit tss uuidd landscape
+  nginx apache apache2 httpd caddy lsadm litespeed openlitespeed haproxy varnish tomcat
+  mariadb mongodb mongod redis valkey keydb memcache memcached elasticsearch opensearch
+  rabbitmq couchdb influxdb clickhouse pgadmin pgbouncer phpmyadmin
+  postfix postdrop dovecot dovenull vmail opendkim opendmarc rspamd spamd amavis clamav exim
+  ftp ftpuser pureftpd proftpd vsftpd bind named unbound dnsmasq certbot
+  docker containerd git gitea gitlab jenkins grafana prometheus loki telegraf zabbix netdata
+  supervisor fail2ban crowdsec node ubuntu debian sudo adm wheel staff users
+  kitepanel`.split(/\s+/),
+)
 
 export function domainError(d: string): string {
   const v = d.trim().toLowerCase().replace(/\.$/, '')
@@ -30,7 +43,9 @@ export function systemPasswordError(p: string): string {
 }
 
 export function ftpUserError(u: string): string {
-  return u && (!ftpUser.test(u) || reserved.has(u) || u.startsWith('kp')) ? 'username must be 3-32 lowercase letters, digits or _, start with a letter and not start with kp' : ''
+  if (!u) return ''
+  if (!ftpUser.test(u) || reserved.has(u) || u.startsWith('kp')) return 'username must be 3-32 lowercase letters, digits or _, start with a letter and not start with kp'
+  return serviceUsers.has(u) ? 'that name is reserved' : ''
 }
 
 export function panelUserError(u: string): string {

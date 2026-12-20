@@ -71,15 +71,18 @@ export function TerminalView({ query, session = 0, onState, className }: { query
         const sock = new WebSocket(`${proto}://${location.host}/api/terminal${query ? `?${query}` : ''}`)
         ws = sock
         sock.binaryType = 'arraybuffer'
+        // dead: a closed session must not touch the state or screen of the next one.
         sock.onopen = () => {
+          if (dead) return
           setState('open')
           sendSize()
           term.focus()
         }
-        sock.onmessage = (m) => term.write(new Uint8Array(m.data as ArrayBuffer))
+        sock.onmessage = (m) => !dead && term.write(new Uint8Array(m.data as ArrayBuffer))
         sock.onclose = (e) => {
+          if (dead) return
           setState('closed')
-          term.write(`\r\n\x1b[33m[session closed${e.reason ? `: ${e.reason}` : ''}]\x1b[0m\r\n`)
+          term.write(`\r\n\x1b[33m[${tt('session closed')}${e.reason ? `: ${tt(e.reason)}` : ''}]\x1b[0m\r\n`)
         }
       })
     const input = term.onData((d) => ws?.readyState === WebSocket.OPEN && ws.send(enc.encode(d)))

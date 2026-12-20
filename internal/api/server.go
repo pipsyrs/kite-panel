@@ -233,7 +233,7 @@ func (s *Server) Handler() http.Handler {
 	p("POST /api/backups/offsite/test", auth.PermBackups, s.testOffsite)
 	p("GET /api/backups/offsite/files", auth.PermBackups, s.listOffsite)
 	p("POST /api/backups/offsite/fetch", auth.PermBackups, s.fetchOffsite)
-	a("GET /api/dns-accounts", s.listDNS)
+	p("GET /api/dns-accounts", auth.PermSitesManage, s.listDNS)
 	p("POST /api/dns-accounts", auth.PermAppsManage, s.createDNS)
 	p("DELETE /api/dns-accounts/{id}", auth.PermAppsManage, s.deleteDNS)
 	a("GET /api/sites/{id}/app", s.appStatus)
@@ -242,7 +242,7 @@ func (s *Server) Handler() http.Handler {
 	p("DELETE /api/sites/{id}", auth.PermSitesCreate, s.deleteSite)
 
 	a("GET /api/databases", s.listDatabases)
-	a("GET /api/dbtools", s.getDBTools)
+	p("GET /api/dbtools", auth.PermSitesManage, s.getDBTools) // holds the secret path
 	p("POST /api/dbtools", auth.PermAppsManage, s.setupDBTools)
 	p("POST /api/databases", auth.PermSitesManage, s.createDatabase)
 	p("GET /api/databases/{id}/password", auth.PermSitesManage, s.requireSudo(s.showDatabasePassword))

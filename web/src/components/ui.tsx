@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { tn, tt, useT } from '../lib/i18n'
 import { createPortal } from 'react-dom'
 import { Loader2, MoreHorizontal } from 'lucide-react'
@@ -81,6 +81,26 @@ export function ActionMenu({ items, label }: { items: MenuItem[]; label?: string
     })
   }, [open])
 
+  // Once placed (a hidden element takes no focus) the keyboard works in the menu.
+  useEffect(() => {
+    if (open && pos) menu.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+  }, [open, pos])
+
+  const onMenuKey = (e: ReactKeyboardEvent<HTMLElement>) => {
+    const list = [...(menu.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])]
+    const i = list.indexOf(document.activeElement as HTMLElement)
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: -1 }[e.key]
+    if (to !== undefined) {
+      e.preventDefault()
+      list.at(to % list.length)?.focus()
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault()
+      e.stopPropagation() // a dialog below stays open
+      setOpen(false)
+      btn.current?.focus()
+    }
+  }
+
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(false)
@@ -129,6 +149,7 @@ export function ActionMenu({ items, label }: { items: MenuItem[]; label?: string
           <div
             ref={menu}
             role="menu"
+            onKeyDown={onMenuKey}
             style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? 'visible' : 'hidden' }}
             className="fixed z-50 w-48 overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-lg"
           >
@@ -141,6 +162,7 @@ export function ActionMenu({ items, label }: { items: MenuItem[]; label?: string
                 className={cx('flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none disabled:opacity-50', i.danger && 'text-danger')}
                 onClick={() => {
                   setOpen(false)
+                  btn.current?.focus() // a dialog opened by the item returns the focus here
                   i.onClick()
                 }}
               >

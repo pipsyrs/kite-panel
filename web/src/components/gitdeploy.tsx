@@ -35,8 +35,7 @@ export function GitTab({ site, jobs, onJob, canEdit }: { site: Site; jobs: OpenJ
   const fields = useMemo(() => res.data && { repo: res.data.repo, branch: res.data.branch, dir: res.data.dir, command: res.data.command }, [res.data])
   const reset = useSavedForm(fields, (d) => setF((x) => ({ ...(x ?? res.data!), ...d })))
 
-  if (res.loading && !res.data) return <Loading />
-  if (!f || !res.data) return <Alert>{res.error ?? t('Could not load these settings')}</Alert>
+  if (!f || !res.data) return res.error ? <Alert>{res.error}</Alert> : <Loading />
   const saved = res.data
   const dirty = f.repo !== saved.repo || f.branch !== saved.branch || f.dir !== saved.dir || f.command !== saved.command
   const ssh = f.repo !== '' && !f.repo.startsWith('https://')

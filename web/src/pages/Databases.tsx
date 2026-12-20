@@ -252,7 +252,7 @@ export default function Databases() {
   const [resetting, setResetting] = useState<Database | null>(null)
   const [pwReset, setPwReset] = useState(0) // a shown password is the old one after a reset
   const [setup, setSetup] = useState(false)
-  const tools = useApi<DbTools>('/dbtools')
+  const tools = useApi<DbTools>(can('sites.manage') ? '/dbtools' : null)
   const navigate = useNavigate()
   const reload = list.reload
   const reloadTools = tools.reload
@@ -275,7 +275,7 @@ export default function Databases() {
     else if (!t[id].installed) navigate(`/apps?install=${id}`)
     else setSetup(true)
   }
-  const toolButtons = (['phpmyadmin', 'pgadmin'] as ToolId[]).filter((id) => engines[id === 'pgadmin' ? 'postgresql' : 'mysql'])
+  const toolButtons = (['phpmyadmin', 'pgadmin'] as ToolId[]).filter((id) => can('sites.manage') && engines[id === 'pgadmin' ? 'postgresql' : 'mysql'])
 
   return (
     <>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Ban } from 'lucide-react'
 import { useApi } from '../lib/hooks'
+import { timeOnly } from '../lib/format'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import { ruleColor, ruleGroups, ruleLabels } from '../lib/waf'
 import { tt, useT } from '../lib/i18n'
@@ -50,7 +51,6 @@ function arcPath(a: [number, number], b: [number, number]) {
   return `M${x1.toFixed(1)},${y1.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`
 }
 
-const time = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 export function LiveAttackMap({ counts, block }: { counts: Record<string, number>; block: (ip: string) => void }) {
   const t = useT()
@@ -190,7 +190,7 @@ export function LiveAttackMap({ counts, block }: { counts: Record<string, number
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-xs text-subtle tabular-nums">{time(e.t)}</span>
+                    <span className="text-xs text-subtle tabular-nums">{timeOnly(e.t * 1000)}</span>
                     {!isLoopback(e.ip) && (
                       <IconButton label={t('Block {ip}', { ip: e.ip })} className="size-6" onClick={() => block(e.ip)}>
                         <Ban className="size-3.5" />

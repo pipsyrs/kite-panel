@@ -21,6 +21,7 @@ describe('inline validation', () => {
   it('FTP users', () => {
     expect(ftpUserError('shop_ftp')).toBe('')
     for (const u of ['kpuser', 'root', 'ab', '1abc', 'Abc', 'a-b-c']) expect(ftpUserError(u), u).not.toBe('')
+    for (const u of ['redis', 'dovecot', 'www']) expect(ftpUserError(u), u).toBe('that name is reserved')
   })
   it('panel users and passwords', () => {
     expect(panelUserError('jane.doe')).toBe('')

@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"unicode/utf8"
@@ -86,6 +87,10 @@ func buildExtras(in extrasView, old *spec.SiteExtras) (*spec.SiteExtras, error) 
 		}
 	}
 	if in.Protect.Enabled || len(in.Protect.Users) > 0 {
+		// Checked before hashing: every bcrypt hash costs CPU time.
+		if len(in.Protect.Users) > spec.MaxProtectUsers {
+			return nil, fmt.Errorf("at most %d users", spec.MaxProtectUsers)
+		}
 		p := &spec.Protect{Enabled: in.Protect.Enabled, Path: in.Protect.Path}
 		if p.Path == "" {
 			p.Path = "/"

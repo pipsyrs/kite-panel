@@ -5,7 +5,7 @@ import { api, errorMessage } from '../lib/api'
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
-import { dateTime } from '../lib/format'
+import { chartTime, dateTime } from '../lib/format'
 import type { Job } from '../lib/types'
 import { useOpenJobs } from '../components/jobs'
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, IconButton, Input, LiveStamp, Loading, Modal, PageHeader, Segmented, Select, Tabs, Textarea, cx, useConfirm, useToast } from '../components/ui'
@@ -171,10 +171,7 @@ function Overview({ hours, setHours, block }: { hours: string; setHours: (h: str
   const stats = useStats(hours)
   const updatedAt = useWafLive(stats.reload, liveGaps(hours, 3000))
   const s = stats.data
-  const fmtX = (t: number) => {
-    const d = new Date(t * 1000)
-    return Number(hours) <= 24 ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' })
-  }
+  const fmtX = (t: number) => chartTime(t, Number(hours))
   if (stats.error) return <Alert>{stats.error}</Alert>
   if (!s) return <Loading />
   const rate = s.requests ? (s.blocked / s.requests) * 100 : 0

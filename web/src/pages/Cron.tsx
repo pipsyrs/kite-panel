@@ -79,7 +79,7 @@ function CronForm({ cron, sites, onClose, onSaved }: { cron: Cron | 'new'; sites
           <Field label={t('Name')} htmlFor="cron-name">
             <Input id="cron-name" value={f.name} maxLength={64} placeholder={t('Laravel scheduler')} onChange={(e) => setF({ ...f, name: e.target.value })} />
           </Field>
-          <Field label={t('Run as')} htmlFor="cron-site" hint={site ? t('Linux user kp{id}, in /www/wwwroot/{domain}', { id: site.id, domain: site.domain }) : t('root, in /root')}>
+          <Field label={t('Run as')} htmlFor="cron-site" hint={site ? t('Linux user {user}, in /www/wwwroot/{domain}', { user: site.sys_user, domain: site.domain }) : t('root, in /root')}>
             <Select id="cron-site" value={f.site_id} onChange={(e) => setF({ ...f, site_id: e.target.value })}>
               {admin && <option value="">{t('System (root)')}</option>}
               {sites.map((s) => (
