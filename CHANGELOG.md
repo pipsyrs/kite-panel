@@ -9,6 +9,27 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.31.4] - 2026-12-20
+
+### Security
+- **New FTP / SFTP accounts can no longer use the name of a system service** (`redis`, `dovecot`, `postfix`, ...). A service installed later would have run as the website's user. Accounts that already have such a name keep working: replace them if you plan to install that service.
+- **Firewall: changing the default for incoming traffic to deny or reject now allows the SSH and panel ports first**, as turning the firewall on already did.
+- **Viewers no longer receive the secret address of phpMyAdmin / pgAdmin** or the list of DNS accounts with the last characters of their tokens.
+- Password-protected folders: the limit of 20 users is checked before any password is hashed, so one request cannot keep the CPU busy.
+
+### Fixed
+- **Files: the octal mode typed under Permissions was ignored.** The field and the checkboxes now follow each other, and setuid, setgid and sticky bits are kept.
+- **Files: the old folder's files stayed listed under the new path while it loaded**, or when it failed to load, so an action could hit the wrong file.
+- **A blank page when a page file was missing**, e.g. in a tab left open during a panel update. The page now reloads by itself, or shows a message with a reload button.
+- **Terminal: "New session" could show Closed** while the new session was connected.
+- **The Linux user shown for a website and its cron jobs was wrong.**
+- The "..." menus work with the keyboard: arrow keys, Home, End and Escape. Escape also closes the account menu and the phone menu, and Tab no longer leaves an open dialog.
+- A failed delete in Files or password reset in Users keeps the dialog open, so you can try again.
+- Uploading a backup: changing the type clears the chosen file, and the type cannot change during the upload.
+- FTP accounts no longer stay on "Creating..." or "Deleting..." after a missed live update.
+- Website logs no longer fail to load at the moment they are rotated.
+- Settings forms no longer flash an error while loading, folder suggestions are readable when hovered, and several texts and chart times now follow the chosen language.
+
 ## [0.31.3] - 2026-12-20
 
 ### Added
