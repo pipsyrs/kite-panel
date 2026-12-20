@@ -43,6 +43,9 @@ func (s *Server) requireSiteAccess(r *http.Request, siteID *string) (*store.Site
 
 // Databases
 
+// dbAppEngine maps a database server in the App Store to the engine it provides.
+var dbAppEngine = map[string]string{"mysql": "mysql", "mariadb": "mysql", "postgresql": "postgresql"}
+
 const pwAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 
 func randomPassword() string {
@@ -71,7 +74,7 @@ func (s *Server) listDatabases(w http.ResponseWriter, r *http.Request) {
 		engines["mysql"] = hasApp(sv, "mariadb", "") || hasApp(sv, "mysql", "")
 		engines["postgresql"] = hasApp(sv, "postgresql", "")
 		for _, a := range sv.Apps {
-			engine := map[string]string{"mysql": "mysql", "mariadb": "mysql", "postgresql": "postgresql"}[a.ID]
+			engine := dbAppEngine[a.ID]
 			if engine != "" && a.Port > 0 {
 				ports[engine] = a.Port
 			}

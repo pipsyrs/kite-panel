@@ -321,7 +321,10 @@ func (s *Server) getSite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
-	var in siteInput
+	var in struct {
+		siteInput
+		Install *installInput `json:"install"` // also install WordPress or Laravel
+	}
 	if !readJSON(w, r, &in) {
 		return
 	}
@@ -340,7 +343,20 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	if x.UploadMB == 0 {
 		x.UploadMB = 64
 	}
-	if code, err := s.checkSite(r.Context(), x); err != nil {
+	var inst *spec.SiteInstall
+	if in.Install != nil {
+		if !canInstall(r) {
+			writeErr(w, 403, "you may not create databases")
+			return
+		}
+		inst = newInstall(in.Install)
+		x.Type, x.Preset, x.DocRoot = "php", inst.App, spec.InstallDocRoot(inst.App)
+	}
+	code, err := s.checkSite(r.Context(), x)
+	if err == nil && inst != nil {
+		code, err = s.checkInstall(r.Context(), inst, x)
+	}
+	if err != nil {
 		if code == 500 {
 			internalErr(w, r, err)
 		} else {
@@ -356,6 +372,18 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		default:
 			internalErr(w, r, err)
 		}
+		return
+	}
+	if inst != nil {
+		out, err := s.queueInstall(r, x, inst)
+		if err != nil {
+			_ = s.store.DeleteSite(context.WithoutCancel(r.Context()), x.ID)
+			jobErr(w, r, err)
+			return
+		}
+		s.audit(r, "site.created", x.Domain+" ("+spec.InstallApps[inst.App]+")")
+		out["site"] = x
+		writeJSON(w, 201, out)
 		return
 	}
 	sp := siteSpec(x)
@@ -764,6 +792,8 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		}
 	case spec.ActionSiteApply:
 		_ = s.store.SettleSite(ctx, siteID, map[bool]string{true: "active", false: "error"}[res.OK])
+	case spec.ActionSiteInstall:
+		s.installDone(ctx, j, siteID, res)
 	case spec.ActionSiteSSL:
 		if m, ok := pendingCerts.LoadAndDelete(j.ID); ok && res.OK {
 			mode := m.(certMode)
@@ -858,15 +888,8 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		switch {
 		case j.Action == spec.ActionDBPassword:
 			_ = s.store.SettleDatabasePassword(ctx, p.ID, res.OK)
-		case j.Action == spec.ActionDBCreate && res.OK:
-			_ = s.store.SettleDatabasePassword(ctx, p.ID, true)
-			_ = s.store.SetDatabaseStatus(ctx, p.ID, "active")
-		case j.Action == spec.ActionDBCreate && res.Lost:
-			// It may exist on the server: keep the record, so it can be deleted from the panel.
-			_ = s.store.SettleDatabasePassword(ctx, p.ID, true)
-			_ = s.store.SetDatabaseStatus(ctx, p.ID, "error")
 		case j.Action == spec.ActionDBCreate:
-			_ = s.store.DeleteDatabase(ctx, p.ID) // nothing was created; allow retrying the name
+			s.dbCreated(ctx, p.ID, res.OK, res.Lost)
 		case res.OK:
 			_ = s.store.DeleteBackupSchedulesFor(ctx, "database", p.ID)
 			_ = s.store.DeleteDatabase(ctx, p.ID)
