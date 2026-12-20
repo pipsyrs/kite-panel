@@ -9,6 +9,15 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.31.3] - 2026-12-20
+
+### Added
+- **The panel is locked while a backup or restore runs.** A dialog shows the current step, a progress bar and the time, on every page and also after a reload, until it is done. Only the user who started it is locked; scheduled backups lock nobody. A running backup can be cancelled there; a restore cannot. After a restore of the panel's data the lock stays until the panel has restarted.
+
+### Fixed
+- **Fail2ban listed IPs as banned without blocking them** on servers without `nftables` or `iptables`: the App Store did not install them along with Fail2ban. New installs include them. On existing servers, Security says so when bans cannot work; save the SSH jail there to fix it.
+- **SSH bans only closed port 22**, also when SSH runs on another port. The jail now uses SSH's real port and follows it when you change it. If you changed the port before this version, save the SSH jail once.
+
 ## [0.31.2] - 2026-12-20
 
 ### Added
