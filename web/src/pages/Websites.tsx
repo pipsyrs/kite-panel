@@ -11,7 +11,9 @@ import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import { dateTime } from '../lib/format'
 import type { Database, Job, Server, Site } from '../lib/types'
 import { dbEngines, freeDbName, siteDbBase } from '../lib/dbname'
+import { installError, installMissing, isInstallApp, newAdminUser } from '../lib/siteinstall'
 import { Credentials } from '../components/dbcredentials'
+import { AdminCredentials, InstallFields, type AdminLogin, type InstallValue } from '../components/siteinstall'
 import { canChooseWeb, emptySiteForm, formToBody, isAppType, runtimeInfo, SiteFields, type SiteFormValue, webServerName } from '../components/siteform'
 import { JobProgress } from '../components/jobs'
 import { DeleteSiteModal } from '../components/sitedelete'
@@ -54,6 +56,7 @@ export function siteTypeLabel(s: Site) {
 }
 
 type NewDb = { db: Database; password: string; port?: number }
+type NewAdmin = { username: string; password: string }
 
 function CreateSite({
   server,
@@ -62,36 +65,59 @@ function CreateSite({
 }: {
   server?: Server
   onClose: () => void
-  onCreated: (site: Site, job: Job, db?: NewDb, dbError?: string) => void
+  onCreated: (site: Site, job: Job, db?: NewDb, dbError?: string, admin?: NewAdmin) => void
 }) {
   const t = useT()
   const toast = useToast()
-  const { can } = useAuth()
+  const { can, me } = useAuth()
   const [form, setForm] = useState<SiteFormValue>(() => emptySiteForm(server))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const engines = dbEngines(server)
-  const canDb = can('sites.manage') && engines.length > 0
+  const canDb = can('sites.manage') && dbEngines(server).length > 0
+  const [inst, setInst] = useState<InstallValue>(() => ({ on: true, title: '', user: newAdminUser(), email: me?.user.email ?? '', ssl: true }))
+  const app = form.type === 'php' && isInstallApp(form.preset) && can('sites.manage') ? form.preset : null
+  const oldPHP = app === 'laravel' && (form.php_version === '8.0' || form.php_version === '8.1')
+  const installing = !!app && inst.on && !oldPHP && installMissing(app, server).length === 0
+  const engines = dbEngines(server).filter((e) => !(installing && app === 'wordpress') || e.engine === 'mysql')
   const [starter, setStarter] = useState(false)
   // The sample Compose project starts right away, which needs the Docker permission.
   const starterOK = isAppType(form.type) || (formToBody(form).doc_root === '.' && form.type !== 'proxy')
   const [db, setDb] = useState({ on: false, engine: engines[0]?.engine ?? 'mysql', name: '', edited: false })
+  const engine = engines.some((e) => e.engine === db.engine) ? db.engine : (engines[0]?.engine ?? 'mysql')
+  const withDb = canDb && (db.on || installing)
   const existing = useApi<{ databases: Database[] }>(canDb ? '/databases' : null)
   const taken = (existing.data?.databases ?? []).flatMap((d) => [d.name, d.username])
   const dbName = db.edited ? db.name : form.domain.trim() ? freeDbName(siteDbBase(form.domain.trim()), taken) : ''
   const dbTaken = taken.includes(dbName)
-  const ready = form.domain.trim() !== '' && (!db.on || (dbName.length >= 2 && !dbTaken))
+  const adminErr = app ? installError(app, inst) : { user: '', email: '' }
+  const ready = form.domain.trim() !== '' && (!withDb || (dbName.length >= 2 && !dbTaken)) && (!installing || (!adminErr.user && !adminErr.email))
   const submit = async () => {
     setBusy(true)
     setError('')
     try {
+      if (installing) {
+        const r = await api.post<{ site: Site; job: Job; admin?: NewAdmin }>('/sites', {
+          ...formToBody(form),
+          install: {
+            app,
+            engine,
+            db_name: dbName,
+            title: inst.title.trim() || form.domain.trim(),
+            admin_user: app === 'wordpress' ? inst.user : '',
+            admin_email: app === 'wordpress' ? inst.email : '',
+            ssl: inst.ssl && !!server?.apps.some((a) => a.id === 'certbot'),
+          },
+        })
+        onCreated(r.site, r.job, undefined, undefined, r.admin)
+        return
+      }
       const r = await api.post<{ site: Site; job: Job }>('/sites', { ...formToBody(form), starter_page: starter && starterOK })
       let created: NewDb | undefined
       let dbError: string | undefined
       if (db.on && canDb) {
         try {
-          const d = await api.post<{ database: Database; password: string }>('/databases', { engine: db.engine, name: dbName, username: dbName, password: '', site_id: r.site.id, note: '' })
-          created = { db: d.database, password: d.password, port: engines.find((e) => e.engine === db.engine)?.port }
+          const d = await api.post<{ database: Database; password: string }>('/databases', { engine, name: dbName, username: dbName, password: '', site_id: r.site.id, note: '' })
+          created = { db: d.database, password: d.password, port: engines.find((e) => e.engine === engine)?.port }
         } catch (e) {
           dbError = errorMessage(e)
         }
@@ -130,8 +156,9 @@ function CreateSite({
         className="space-y-4"
       >
         {error && <Alert>{t(error)}</Alert>}
-        <SiteFields value={form} onChange={setForm} server={server} isNew />
-        {starterOK && (
+        <SiteFields value={form} onChange={setForm} server={server} isNew installing={installing} />
+        {app && <InstallFields app={app} value={inst} onChange={setInst} server={server} php={form.php_version} domain={form.domain.trim()} />}
+        {starterOK && !installing && (
           <div className="rounded-lg border border-border p-3">
             <Checkbox
               label={isAppType(form.type) ? t('Create a sample app') : t('Create a starter page (index.html)')}
@@ -143,16 +170,20 @@ function CreateSite({
         )}
         {canDb && (
           <div className="space-y-3 rounded-lg border border-border p-3">
-            <Checkbox
-              label={t('Also create a database')}
-              description={t('A database and a user that can only access it, linked to this website. The password can be shown and copied later in Databases.')}
-              checked={db.on}
-              onChange={(e) => setDb({ ...db, on: e.target.checked })}
-            />
-            {db.on && (
+            {installing ? (
+              <div className="text-[13px] font-medium">{t('Database')}</div>
+            ) : (
+              <Checkbox
+                label={t('Also create a database')}
+                description={t('A database and a user that can only access it, linked to this website. The password can be shown and copied later in Databases.')}
+                checked={db.on}
+                onChange={(e) => setDb({ ...db, on: e.target.checked })}
+              />
+            )}
+            {withDb && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label={t('Engine')} htmlFor="site-db-engine">
-                  <Select id="site-db-engine" value={db.engine} onChange={(e) => setDb({ ...db, engine: e.target.value as Database['engine'] })}>
+                  <Select id="site-db-engine" value={engine} onChange={(e) => setDb({ ...db, engine: e.target.value as Database['engine'] })}>
                     {engines.map((e) => (
                       <option key={e.engine} value={e.engine}>
                         {e.engine === 'mysql' ? 'MariaDB / MySQL' : 'PostgreSQL'}
@@ -201,7 +232,8 @@ export default function Websites() {
   const server = useApi<Server>('/server')
   const [q, setQ] = useState('')
   const [creating, setCreating] = useState(false)
-  const [job, setJob] = useState<{ id: string; site: string; db?: NewDb } | null>(null)
+  const [job, setJob] = useState<{ id: string; site: Site; db?: NewDb; admin?: NewAdmin } | null>(null)
+  const [admin, setAdmin] = useState<(AdminLogin & { site: string }) | null>(null)
   const [creds, setCreds] = useState<(NewDb & { site?: string }) | null>(null)
   const [deleting, setDeleting] = useState<Site | null>(null)
   const toast = useToast()
@@ -329,10 +361,10 @@ export default function Websites() {
         <CreateSite
           server={server.data ?? undefined}
           onClose={() => setCreating(false)}
-          onCreated={(site, j, db, dbError) => {
+          onCreated={(site, j, db, dbError, login) => {
             setCreating(false)
             reload()
-            setJob({ id: j.id, site: site.id, db })
+            setJob({ id: j.id, site, db, admin: login })
             if (dbError) toast('danger', t('The website was created, but not its database: {v0}', { v0: dbError }))
           }}
         />
@@ -353,11 +385,27 @@ export default function Websites() {
       )}
       <JobProgress
         jobId={job?.id ?? null}
-        onClose={() => {
-          const id = job?.site
+        onClose={async () => {
+          const id = job?.site.id
           setJob(null)
+          if (job?.admin && id) {
+            // Nothing to sign in to when the installation failed; still running counts as not failed.
+            const [j, s] = await Promise.all([api.get<Job>(`/jobs/${job.id}`).catch(() => null), api.get<Site>(`/sites/${id}`).catch(() => null)])
+            if (j?.status !== 'failed' && j?.status !== 'stopped') {
+              setAdmin({ ...job.admin, url: `${s?.ssl ? 'https' : 'http'}://${job.site.domain}/wp-login.php`, site: id })
+              return
+            }
+          }
           if (job?.db) setCreds({ ...job.db, site: id })
           else if (id) navigate(`/websites/${id}`)
+        }}
+      />
+      <AdminCredentials
+        info={admin}
+        onClose={() => {
+          const id = admin?.site
+          setAdmin(null)
+          if (id) navigate(`/websites/${id}`)
         }}
       />
       <Credentials

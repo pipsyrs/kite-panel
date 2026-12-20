@@ -43,6 +43,12 @@ func (e *Executor) Do(ctx context.Context, job protocol.Job) (json.RawMessage, e
 			return nil, err
 		}
 		return e.SiteApply(ctx, s, job.Action == spec.ActionSiteSSL)
+	case spec.ActionSiteInstall:
+		var i spec.SiteInstall
+		if err := decode(&i); err != nil {
+			return nil, err
+		}
+		return e.SiteInstall(ctx, i)
 	case spec.ActionSiteDelete:
 		var d spec.SiteDelete
 		if err := decode(&d); err != nil {

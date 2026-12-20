@@ -75,20 +75,26 @@
 - Sessions list and revoke, 2FA recovery codes and policy, password confirmation before sensitive actions (every 15 minutes or once per sign-in)
 - The server agent updates itself with the panel
 
+## Done - v0.27 – v0.30
+- Web server per website: Nginx, Apache (with `.htaccess`) or Caddy
+- Removing software from the App Store removes its settings, data and package source too
+- Your own panel name and logo; optional Google reCAPTCHA on the sign-in page
+- `sudo kitepanel` server command for when the panel is down or locks you out
+
 ## Done - v0.31
 - Mail server: mailboxes, forwarders, DKIM, DNS check, Let's Encrypt (Postfix, Dovecot, OpenDKIM)
 - Full server backup as one compressed file; restores are exact and include mail, Compose volumes and panel data
 
-## Next - v0.27
-- **WAF report and export per period**: CSV/PDF per month or year from the permanent history, for audits
+## Done - v0.32
 - **One-click WordPress / Laravel**: website, database, download, `wp-config.php`/`.env` and SSL in one step
-- **Clone / staging website**: copy a website and its database to a subdomain
 
-## Next
-- **Disk usage per website**, with an optional quota and alert
+## Planned
+- **WAF report and export per period**: CSV/PDF per month or year from the permanent history, for audits (today: CSV of the loaded events)
+- **Clone / staging website**: copy a website and its database to a subdomain
+- **Disk usage per website**, with an optional quota and alert (today: folder sizes in Files)
 - **Webmail** for the mail server
 - **Import from Plesk**: read a Plesk backup file and recreate its websites (files, domains) and databases; a report lists what has to be set up by hand (mail, DNS, cron, FTP, SSL)
-- **SFTP as an off-site backup target** (next to S3-compatible storage)
+- **SFTP as an off-site backup target**, as an alternative to S3-compatible storage
 - **phpMyAdmin single sign-on** from the panel
 - Nginx snippets per website as a separate include (today: the full per-website config editor)
 

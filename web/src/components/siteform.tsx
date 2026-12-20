@@ -207,6 +207,7 @@ export function SiteFields({
   server,
   isNew,
   siteId,
+  installing,
 }: {
   value: SiteFormValue
   onChange: (v: SiteFormValue) => void
@@ -214,6 +215,8 @@ export function SiteFields({
   isNew: boolean
   /** Lets the document root field browse the website's folders. */
   siteId?: string
+  /** WordPress or Laravel is installed with the website: it decides the document root. */
+  installing?: boolean
 }) {
   const tr = useT()
   const canDocker = useAuth().can('docker.manage')
@@ -329,7 +332,7 @@ export function SiteFields({
           <Input id="site-upload" type="number" min={1} max={4096} value={value.upload_mb} onChange={(e) => set('upload_mb', Number(e.target.value))} />
         </Field>
       </div>
-      {(value.type === 'php' || value.type === 'static') && (
+      {(value.type === 'php' || value.type === 'static') && !installing && (
         <Field
           label={tr('Document root')}
           htmlFor="site-docroot"

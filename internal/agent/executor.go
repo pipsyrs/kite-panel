@@ -356,6 +356,11 @@ func userCred(name string) (*syscall.Credential, error) {
 
 // cmdEnvAs is cmdEnv started directly as cred's user (nil: as root).
 func (e *Executor) cmdEnvAs(ctx context.Context, env []string, cred *syscall.Credential, name string, args ...string) error {
+	return e.cmdInputAs(ctx, env, cred, nil, name, args...)
+}
+
+// cmdInputAs is cmdEnvAs with a file as the command's input (nil: none).
+func (e *Executor) cmdInputAs(ctx context.Context, env []string, cred *syscall.Credential, in *os.File, name string, args ...string) error {
 	if e.DryRun {
 		return nil
 	}
@@ -367,6 +372,9 @@ func (e *Executor) cmdEnvAs(ctx context.Context, env []string, cred *syscall.Cre
 	}
 	c := exec.CommandContext(ctx, name, args...)
 	c.Env = env
+	if in != nil { // a nil *os.File in Stdin would not be nil
+		c.Stdin = in
+	}
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Credential: cred}
 	var force *time.Timer
 	c.Cancel = func() error {
