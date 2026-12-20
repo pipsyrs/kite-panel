@@ -22,7 +22,8 @@ export function Modal({
   keyboard = true,
 }: {
   open: boolean
-  onClose: () => void
+  /** Left out: the dialog cannot be closed by the user. */
+  onClose?: () => void
   title: string
   description?: ReactNode
   children: ReactNode
@@ -45,10 +46,13 @@ export function Modal({
     modalStack.push(token)
     const onKey = (e: KeyboardEvent) => {
       if (!keyboardRef.current || modalStack[modalStack.length - 1] !== token) return
-      if (e.key === 'Escape') closeRef.current()
+      if (e.key === 'Escape') closeRef.current?.()
       if (e.key === 'Tab' && ref.current) {
         const f = ref.current.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
-        if (!f.length) return
+        if (!f.length) {
+          ref.current.focus()
+          return e.preventDefault()
+        }
         const first = f[0]
         const last = f[f.length - 1]
         if (e.shiftKey && document.activeElement === first) {
@@ -62,7 +66,7 @@ export function Modal({
     }
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
-    setTimeout(() => ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not([data-close])')?.focus(), 0)
+    setTimeout(() => (ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not([data-close])') ?? ref.current)?.focus(), 0)
     return () => {
       document.removeEventListener('keydown', onKey)
       modalStack.splice(modalStack.indexOf(token), 1)
@@ -74,8 +78,12 @@ export function Modal({
   const width = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-6xl' }[size]
   // m-auto centers both ways, and unlike items-center keeps the top reachable when it is taller than the screen.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex overflow-y-auto bg-black/40 p-4 backdrop-blur-[2px]" onMouseDown={(e) => keyboard && e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} className={cx('m-auto w-full rounded-xl border border-border bg-surface shadow-2xl', width)}>
+    <div className="fixed inset-0 z-50 flex overflow-y-auto bg-black/40 p-4 backdrop-blur-[2px]" onMouseDown={(e) => {
+        if (!keyboard || e.target !== e.currentTarget) return
+        if (onClose) onClose()
+        else e.preventDefault() // the focus stays in the dialog
+      }}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={cx('m-auto w-full rounded-xl border border-border bg-surface shadow-2xl outline-none', width)}>
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div>
             <h2 id={titleId} className="text-base font-semibold">
@@ -83,9 +91,11 @@ export function Modal({
             </h2>
             {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
           </div>
-          <IconButton label={t('Close')} data-close onClick={onClose} className="-mr-2 -mt-1">
-            <X className="size-4" />
-          </IconButton>
+          {onClose && (
+            <IconButton label={t('Close')} data-close onClick={onClose} className="-mr-2 -mt-1">
+              <X className="size-4" />
+            </IconButton>
+          )}
         </div>
         <div className="max-h-[65vh] overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-border px-5 py-3">{footer}</div>}

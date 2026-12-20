@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -161,6 +162,14 @@ func (s *Server) browserWS(w http.ResponseWriter, r *http.Request) {
 	s.hub.AddClient(c)
 	defer s.hub.RemoveClient(c)
 	ctx = conn.CloseRead(ctx) // browser only listens; ctx ends when the socket closes
+	if sv, ok := s.local(ctx); ok {
+		if recent := s.hub.Recent(sv.ID); len(recent) > 0 {
+			msg, err := json.Marshal(hub.Event{Type: "metrics.history", Data: recent})
+			if err != nil || writeWS(ctx, conn, msg) != nil {
+				return
+			}
+		}
+	}
 	ping := time.NewTicker(30 * time.Second)
 	defer ping.Stop()
 	for {

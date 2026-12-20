@@ -325,3 +325,26 @@ func TestReconnectInTheSameSecond(t *testing.T) {
 		t.Fatalf("after hello: %s", b.Status)
 	}
 }
+
+// Recent holds what the live charts show: the last 90 samples, none from before a long gap.
+func TestRecentMetrics(t *testing.T) {
+	h := New(nil)
+	for i := range int64(200) {
+		h.addRecent("a", protocol.Metrics{TS: 1000 + i*2})
+	}
+	got := h.Recent("a")
+	if len(got) != recentSamples || got[0].TS != 1220 || got[len(got)-1].TS != 1398 {
+		t.Fatalf("got %d samples, %d to %d", len(got), got[0].TS, got[len(got)-1].TS)
+	}
+	got[0].TS = 1 // a copy: the caller reads it without the lock
+	if h.Recent("a")[0].TS != 1220 {
+		t.Fatal("Recent must return a copy")
+	}
+	h.addRecent("a", protocol.Metrics{TS: 9000})
+	if got := h.Recent("a"); len(got) != 1 || got[0].TS != 9000 {
+		t.Fatalf("after a gap: %v", got)
+	}
+	if len(h.Recent("b")) != 0 {
+		t.Fatal("samples of another server")
+	}
+}

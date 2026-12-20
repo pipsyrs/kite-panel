@@ -472,33 +472,6 @@ export default function Settings() {
           })}
         </div>
       </Section>
-
-      <Section
-        title={t('Monitoring')}
-        description={t('How long metric history and the websites\' raw log files are kept. WAF history is kept for good: totals of every block, and details of up to 20,000 blocks per website and day.')}
-        onSave={save('monitoring', ['metrics_retention_days', 'log_retention_days'])}
-        saving={saving === 'monitoring'}
-        dirty={dirty(['metrics_retention_days', 'log_retention_days'])}
-      >
-        <Field label={t('Metric history')} htmlFor="s-ret" hint={t('One sample per server per minute.')}>
-          <Select id="s-ret" value={form.metrics_retention_days} onChange={(e) => set('metrics_retention_days', e.target.value)}>
-            {['7', '14', '30', '90', '180', '365'].map((d) => (
-              <option key={d} value={d}>
-                {t('{n} days', { n: d })}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label={t('Website log files')} htmlFor="s-logret" hint={t('Access, error and WAF logs, one gzip file per day. Older files are deleted at the daily rotation.')}>
-          <Select id="s-logret" value={form.log_retention_days} onChange={(e) => set('log_retention_days', e.target.value)}>
-            {['7', '14', '31', '90', '180', '366'].map((d) => (
-              <option key={d} value={d}>
-                {t('{n} days', { n: d })}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </Section>
     </>
   )
 }

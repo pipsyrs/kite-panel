@@ -3,7 +3,7 @@ import { ArrowUpCircle, CheckCircle2, Circle, Download, Info, ListChecks, Loader
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/hooks'
-import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
+import { realtime, useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import { duration } from '../lib/format'
 import { Alert, Button, ConfirmModal, CopyField, Modal, ProgressBar, cx, useToast } from './ui'
 import { useT } from '../lib/i18n'
@@ -316,6 +316,12 @@ function UpdateRunner({ onClose }: { onClose: () => void }) {
       [add],
     ),
   )
+
+  // This dialog already tells that the panel restarts.
+  useEffect(() => {
+    realtime.setQuiet(state !== 'failed')
+    return () => realtime.setQuiet(false)
+  }, [state])
 
   useEffect(() => {
     if (started.current) return

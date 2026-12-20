@@ -11,7 +11,7 @@ import { Alert, Button, Field, IconButton, Input } from '../components/ui'
 import { Logo } from '../layout/AppLayout'
 
 export default function Login() {
-  const { me, refresh } = useAuth()
+  const { me, loading, refresh } = useAuth()
   const { panelName, recaptchaSiteKey } = useBranding()
   const navigate = useNavigate()
   // The page that asked for the sign-in, e.g. after the session ended.
@@ -37,10 +37,10 @@ export default function Login() {
     }
   }, [])
 
-  // Load Google's script early so signing in does not wait for it.
+  // Load Google's script early so signing in does not wait for it (not for someone already signed in).
   useEffect(() => {
-    if (recaptchaSiteKey) loadRecaptcha(recaptchaSiteKey).catch(() => {})
-  }, [recaptchaSiteKey])
+    if (recaptchaSiteKey && !loading && !me) loadRecaptcha(recaptchaSiteKey).catch(() => {})
+  }, [recaptchaSiteKey, loading, me])
 
   if (me) return <Navigate to={from} replace />
 
@@ -62,6 +62,11 @@ export default function Login() {
         }
       } else {
         await api.post('/auth/2fa/verify', { code })
+      }
+      if (recaptchaSiteKey) {
+        // A full page load removes Google's script and its badge. With the origin in front, "//host" stays a path here.
+        location.replace(location.origin + from)
+        return
       }
       await refresh()
       navigate(from, { replace: true })

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, ArrowRight, CheckCircle2, Circle, ShieldAlert, Clock, Database as DbIcon, Globe, Package, Play, RotateCw, X } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Circle, Clock, Database as DbIcon, Globe, Package, Play, RotateCw, X } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
@@ -8,8 +8,7 @@ import { useT } from '../lib/i18n'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { jobDone, useLive } from '../lib/live'
 import { useRealtime, useRealtimeEvent, type RtEvent } from '../lib/realtime'
-import type { Catalog, Cron, Database, InstalledApp, MonitorSummary, Server, Site } from '../lib/types'
-import { dateTime } from '../lib/format'
+import type { Catalog, Cron, Database, InstalledApp, Server, Site } from '../lib/types'
 import { MetricCards, Monitoring } from '../components/monitoring'
 import { AppLogo } from '../components/applogo'
 import { SiteStatus, SSLBadge, siteTypeLabel } from './Websites'
@@ -179,65 +178,6 @@ function WebsitesCard({ sites }: { sites: Site[] }) {
   )
 }
 
-/** Open alerts, website uptime and certificates that expire soon. */
-function OverviewCard() {
-  const t = useT()
-  const { data, reload } = useApi<MonitorSummary>('/monitor/summary')
-  useLive(reload, { every: 60_000, on: (e) => e.type === 'alert' || e.type === 'uptime', minGap: 5000 })
-  if (!data) return null
-  const clear = data.alerts_total === 0
-  return (
-    <Card className="mb-6">
-      <CardHeader
-        title={t('Overview')}
-        description={clear ? t('No open alerts.') : t('Open alerts that need attention: {n}.', { n: data.alerts_total })}
-        actions={
-          <Link to="/monitoring" className={buttonClass('secondary', 'sm')}>
-            {t('Monitoring')} <ArrowRight className="size-4" />
-          </Link>
-        }
-      />
-      <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-[1fr_14rem]">
-        <div className="min-w-0 space-y-2">
-          {clear ? (
-            <div className="flex items-center gap-2 text-sm text-ok-text">
-              <CheckCircle2 className="size-4" aria-hidden /> {t('All clear')}
-            </div>
-          ) : (
-            data.alerts.slice(0, 4).map((a) => (
-              <Link key={a.id} to="/monitoring" className="flex items-start gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-surface-2">
-                <AlertTriangle className={a.level === 'critical' ? 'mt-0.5 size-4 shrink-0 text-danger-text' : 'mt-0.5 size-4 shrink-0 text-warn-text'} aria-hidden />
-                <span className="min-w-0">
-                  <span className="font-medium">{a.title}</span>
-                  <span className="block truncate text-[13px] text-muted">{a.message}</span>
-                </span>
-              </Link>
-            ))
-          )}
-          {data.certs.map((c) => (
-            <Link key={c.site_id} to={`/websites/${c.site_id}`} className="flex items-center gap-2 rounded-lg px-2 py-1 text-[13px] text-muted hover:bg-surface-2">
-              <ShieldAlert className="size-4 shrink-0 text-warn-text" aria-hidden />
-              {t('Certificate of {domain} expires {when}', { domain: c.domain, when: dateTime(c.expires_at) })}
-            </Link>
-          ))}
-        </div>
-        <Link to="/monitoring?tab=uptime" className="rounded-lg border border-border p-3 hover:bg-surface-2">
-          <div className="text-xs font-medium text-muted uppercase">{t('Uptime checks')}</div>
-          {data.uptime.total ? (
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-semibold">{data.uptime.up}</span>
-              <span className="text-[13px] text-muted">{t('of {n} up', { n: data.uptime.total })}</span>
-              {data.uptime.down > 0 && <Badge tone="danger">{t('{n} down', { n: data.uptime.down })}</Badge>}
-            </div>
-          ) : (
-            <div className="mt-1 text-[13px] text-muted">{t('Add a check to watch your websites.')}</div>
-          )}
-        </Link>
-      </div>
-    </Card>
-  )
-}
-
 export default function Dashboard() {
   const { panelName } = useBranding()
   const t = useT()
@@ -294,7 +234,6 @@ export default function Dashboard() {
         <Tile to="/cron" icon={<Clock className="size-4" />} label={t('Cron jobs')} value={crons.data?.length ?? '–'} sub={t('{n} enabled', { n: (crons.data ?? []).filter((c) => c.enabled).length })} />
         <Tile to="/apps" icon={<Package className="size-4" />} label={t('Services running')} value={services.length ? `${running}/${services.length}` : '–'} sub={t('{n} apps installed', { n: s.apps.length })} />
       </div>
-      <OverviewCard />
       {can('apps.manage') && <GettingStarted server={s} />}
       <Monitoring />
       <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-2">

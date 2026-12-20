@@ -33,7 +33,8 @@ export function useLive(reload: () => unknown, { on, every = 15_000, minGap = 20
   useRealtimeEvent(
     useCallback(
       (e: RtEvent) => {
-        if (!enabled || !match.current?.(e) || document.hidden || timer.current) return
+        const restored = e.type === 'connection.restored' // events were missed meanwhile
+        if (!enabled || !(restored || match.current?.(e)) || document.hidden || timer.current) return
         timer.current = setTimeout(run, Math.max(0, last.current + minGap - Date.now()))
       },
       [enabled, minGap, run],

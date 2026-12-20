@@ -4,7 +4,7 @@ import { CleanMenu } from '../components/cleanup'
 import { DownloadsMenu } from '../components/downloads'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import { ChevronsLeft, ChevronsRight, LogOut, Menu, Monitor, Moon, Sun, UserCircle, X } from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, Loader2, LogOut, Menu, Monitor, Moon, Sun, UserCircle, X } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { navGroups } from './nav'
 import { CommandPalette } from '../components/commandpalette'
@@ -16,7 +16,7 @@ import { api } from '../lib/api'
 import { openPage } from '../lib/page'
 import { applyThemeMode, themeMode } from '../lib/theme'
 import type { ThemeMode } from '../lib/types'
-import { cx, IconButton } from '../components/ui'
+import { cx, IconButton, Modal } from '../components/ui'
 
 export function Logo({ className }: { className?: string }) {
   const t = useT()
@@ -236,6 +236,20 @@ function LiveIndicator() {
   )
 }
 
+/** Covers the page while the panel cannot be reached and goes away by itself once it answers. */
+function ConnectionLost() {
+  const rt = useRealtime()
+  const t = useT()
+  return (
+    <Modal open={rt.lost && !rt.quiet} title={t('Connection lost')} size="sm">
+      <p className="text-sm text-muted">{t('The panel cannot be reached. Keep this page open: it continues by itself once the connection is back, and what you typed stays here.')}</p>
+      <p className="mt-4 flex items-center gap-2 text-sm font-medium" role="status">
+        <Loader2 className="size-4 animate-spin text-primary" aria-hidden /> {t('Reconnecting…')}
+      </p>
+    </Modal>
+  )
+}
+
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('kp-sidebar') === '1')
   const [mobile, setMobile] = useState(false)
@@ -296,6 +310,7 @@ export function AppLayout() {
           <Footer />
         </main>
       </div>
+      <ConnectionLost />
     </div>
   )
 }

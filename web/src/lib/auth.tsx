@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { api, ApiError, setCsrf, setUnauthorizedHandler } from './api'
+import { api, ApiError, setCsrf, setUnauthorizedHandler, setUnreachableHandler } from './api'
 import { realtime } from './realtime'
 import { applyThemeMode } from './theme'
 import type { Me } from './types'
@@ -51,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       realtime.stop()
       setMe(null)
     })
+    setUnreachableHandler(() => void realtime.check())
     realtime.onExpired = () => void refresh() // shows the sign-in page
     refresh()
   }, [refresh])
