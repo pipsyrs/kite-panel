@@ -87,6 +87,7 @@
 ## Next
 - **Disk usage per website**, with an optional quota and alert
 - **Webmail** for the mail server
+- **Import from Plesk**: read a Plesk backup file and recreate its websites (files, domains) and databases; a report lists what has to be set up by hand (mail, DNS, cron, FTP, SSL)
 - **SFTP as an off-site backup target** (next to S3-compatible storage)
 - **phpMyAdmin single sign-on** from the panel
 - Nginx snippets per website as a separate include (today: the full per-website config editor)
