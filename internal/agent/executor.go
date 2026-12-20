@@ -36,6 +36,7 @@ type Executor struct {
 	Log    func(string)
 	http   *http.Client
 	added  []string // apt sources and keys created by this run, removed again if an install fails
+	steps  jobSteps
 }
 
 func NewExecutor(osInfo OSInfo, dryRun bool, log func(string)) *Executor {

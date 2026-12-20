@@ -125,7 +125,7 @@ func (e *Executor) backupCompose(ctx context.Context, domain, dir string, warn f
 // cmdQuietTar runs tar; exit code 1 only means that files changed while they were read.
 func (e *Executor) cmdQuietTar(ctx context.Context, args ...string) error {
 	e.Log("$ tar " + strings.Join(args, " "))
-	out, err := exec.CommandContext(ctx, "tar", args...).CombinedOutput()
+	out, err := groupCommand(ctx, "tar", args...).CombinedOutput()
 	e.logOutput(string(out))
 	var ee *exec.ExitError
 	if err != nil && !(errors.As(err, &ee) && ee.ExitCode() == 1) {

@@ -110,7 +110,16 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	}
 	names := []string{"manifest.json"}
 
+	total := len(j.Databases) + len(j.Sites) + 3 // configs, writing and checking the archive
+	for _, more := range []bool{j.PanelFile != "", j.Mail != nil, j.Remote != nil} {
+		if more {
+			total++
+		}
+	}
+	e.startSteps(total)
+
 	// Configs first: they are small.
+	e.beginStep("Server configs")
 	if e.DryRun {
 		e.Log("would archive configs: " + strings.Join(fullConfigGlobs, " "))
 	} else {
@@ -132,6 +141,7 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	}
 
 	if j.PanelFile != "" {
+		e.beginStep("Panel data")
 		_ = os.MkdirAll(filepath.Join(stage, "panel"), 0o700)
 		dst := filepath.Join(stage, "panel", filepath.Base(j.PanelFile))
 		if err := copyRegular(j.PanelFile, dst); err != nil {
@@ -145,6 +155,7 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	m.Firewall = !e.DryRun && ufwStatus(ctx).Active
 
 	if j.Mail != nil {
+		e.beginStep("Mail")
 		if err := e.backupMail(ctx, filepath.Join(stage, mailMember)); err != nil {
 			warn("mail: " + err.Error())
 		} else {
@@ -157,6 +168,10 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 		_ = os.MkdirAll(filepath.Join(stage, "databases"), 0o700)
 	}
 	for _, d := range j.Databases {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		e.beginStep("Database " + d.Name)
 		b := spec.BackupJob{Kind: "database", Engine: d.Engine, DBName: d.Name, DBUser: d.User}
 		dst := filepath.Join(stage, "databases", b.Name()+backupExt(b))
 		if e.DryRun {
@@ -182,6 +197,10 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	}
 	hasData := false
 	for _, s := range j.Sites {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		e.beginStep("Website " + s.Domain)
 		dst := filepath.Join(stage, "sites", s.Domain+".tar.gz")
 		if e.DryRun {
 			e.Log("would archive " + spec.SiteBase(s.Domain))
@@ -229,10 +248,14 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	final := filepath.Join(dir, name)
 	part := final + ".part"
 	defer os.Remove(part) // gone after the rename
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	e.beginStep("Writing the archive")
 	if err := e.packFull(ctx, stage, part, names); err != nil {
 		return nil, err
 	}
-	e.Log("checking the backup")
+	e.beginStep(stepCheck)
 	if _, err := e.checkFull(ctx, part); err != nil {
 		return nil, fmt.Errorf("the new backup did not pass its check: %w", err)
 	}
@@ -246,6 +269,9 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	e.Log(fmt.Sprintf("full backup %s (%d bytes, %d websites, %d databases)", final, size, len(m.Sites), len(m.Databases)))
 	if j.Keep > 0 {
 		e.pruneBackups(dir, spec.FullBackupName, j.Keep)
+	}
+	if j.Remote != nil {
+		e.beginStep(stepUpload)
 	}
 	if err := e.uploadOffsite(ctx, j.Remote, "full", spec.FullBackupName, final); err != nil {
 		return nil, offsiteErr(err)
@@ -274,7 +300,7 @@ func (e *Executor) tarPaths(ctx context.Context, dst string, paths []string) err
 		rel[i] = strings.TrimPrefix(p, "/")
 	}
 	args := append([]string{"--create", "--gzip", "--file", dst, "--warning=no-file-changed", "-C", "/"}, rel...)
-	c := exec.CommandContext(ctx, "tar", args...)
+	c := groupCommand(ctx, "tar", args...)
 	out, err := c.CombinedOutput()
 	var ee *exec.ExitError
 	if err != nil && !(errors.As(err, &ee) && ee.ExitCode() == 1) {
@@ -423,7 +449,8 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 		return nil, err
 	}
 	p := filepath.Join(fullDir(e.backupBase()), j.File)
-	e.Log("checking the backup before anything is changed")
+	e.startSteps(restoreSteps(peekFull(p), j.Parts))
+	e.beginStep(stepCheck) // before anything is changed
 	if _, err := e.checkFull(ctx, p); err != nil {
 		return nil, err
 	}
@@ -464,6 +491,7 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 				return nil, errNotFull
 			}
 			// Software first, so configs, databases and websites find what they need.
+			e.beginStep("Installing missing software")
 			e.installMissingApps(ctx, m.Apps, warn)
 			if want("sites") || want("configs") {
 				// PHP pools and app units need the website users.
@@ -481,19 +509,23 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 		if m == nil {
 			return nil, errNotFull
 		}
+		part := &stepReader{e: e, r: tr, size: h.Size}
 		switch {
 		case name == "config.tar.gz" && want("configs"):
-			if err := e.restoreConfigs(ctx, tr, m.Apps, warn); err != nil {
+			e.beginStep("Server configs")
+			if err := e.restoreConfigs(ctx, part, m.Apps, warn); err != nil {
 				warn("configs: " + err.Error())
 			} else {
 				restored = append(restored, "configs")
 			}
 		case name == m.Panel && want("panel"):
-			if panelFile, err = e.savePanelData(name, tr); err != nil {
+			e.beginStep("Panel data")
+			if panelFile, err = e.savePanelData(name, part); err != nil {
 				warn("panel data: " + err.Error())
 			}
 		case name == mailMember && m.Mail != nil && want("mail"):
-			if err := e.restoreMail(ctx, tr); err != nil {
+			e.beginStep("Mail")
+			if err := e.restoreMail(ctx, part); err != nil {
 				warn("mail: " + err.Error())
 			} else {
 				restored, mail = append(restored, "mail"), m.Mail
@@ -504,13 +536,14 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 				warn("skipped unknown file " + name)
 				continue
 			}
+			e.beginStep("Database " + d.Name)
 			if err := e.ensureDatabase(ctx, d, m.DBUsers); err != nil {
 				warn("database " + d.Name + ": " + err.Error())
 				continue
 			}
 			if e.DryRun {
 				e.Log("would import " + d.Name)
-			} else if err := e.replaceFullDatabase(ctx, spec.BackupJob{Kind: "database", Engine: d.Engine, DBName: d.Name, DBUser: d.User}, tr, name); err != nil {
+			} else if err := e.replaceFullDatabase(ctx, spec.BackupJob{Kind: "database", Engine: d.Engine, DBName: d.Name, DBUser: d.User}, part, name); err != nil {
 				warn("database " + d.Name + ": " + err.Error())
 				continue
 			}
@@ -542,7 +575,8 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 				warn("skipped unknown file " + name)
 				continue
 			}
-			if err := e.restoreFullSite(ctx, s, tr); err != nil {
+			e.beginStep("Website " + domain)
+			if err := e.restoreFullSite(ctx, s, part); err != nil {
 				warn("website " + domain + ": " + err.Error())
 				continue
 			}
@@ -558,6 +592,7 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 	if m == nil {
 		return nil, errNotFull
 	}
+	e.beginStep("Applying the restored settings")
 	if sftpRestored {
 		if err := e.syncSFTPFromSystem(ctx); err != nil {
 			warn("SFTP config: " + err.Error())
@@ -576,6 +611,7 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 			_ = os.RemoveAll(filepath.Dir(panelFile))
 		} else {
 			restored, panel = append(restored, "panel data"), true
+			e.beginStep(stepRestart)
 			if want("sites") && !want("configs") {
 				warn("server configs were not restored: save each website once to write them again")
 			}
@@ -585,6 +621,27 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 	}
 	out, _ := json.Marshal(map[string]any{"restored": restored, "warnings": warnings, "sites": sites, "databases": dbs, "mail": mail, "panel": panel})
 	return out, nil
+}
+
+// restoreSteps counts the steps of a full restore: check, missing software, the parts, apply.
+func restoreSteps(m *fullManifest, parts []string) int {
+	n := 3
+	if m == nil {
+		return n
+	}
+	for _, p := range parts {
+		switch {
+		case p == "configs" && len(m.Configs) > 0, p == "mail" && m.Mail != nil:
+			n++
+		case p == "panel" && m.Panel != "":
+			n += 2 // and the restart
+		case p == "databases":
+			n += len(m.Databases)
+		case p == "sites":
+			n += len(m.Sites)
+		}
+	}
+	return n
 }
 
 func manifestDB(m *fullManifest, file string) (spec.FullDB, bool) {

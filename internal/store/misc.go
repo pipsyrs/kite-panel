@@ -150,10 +150,13 @@ func (s *Store) OpenJobs(ctx context.Context, serverID string) ([]*Job, error) {
 	return out, nil
 }
 
+// openTail is the end of an open job's log, where its current step is.
+const openTail = `CASE WHEN status IN ('queued','running','paused') THEN substr(output, -8192) ELSE '' END`
+
 // ListJobs returns the newest jobs; allowSites != nil restricts to jobs of those websites,
 // siteID and action narrow the list when not empty, and open leaves out finished jobs.
 func (s *Store) ListJobs(ctx context.Context, allowSites []string, siteID, action string, open bool, limit int) ([]*Job, error) {
-	q := `SELECT id, server_id, site_id, user_id, action, params, status, error, created_at, finished_at FROM jobs WHERE 1=1`
+	q := `SELECT id, server_id, site_id, user_id, action, params, status, error, created_at, finished_at, ` + openTail + ` FROM jobs WHERE 1=1`
 	args := []any{}
 	if siteID != "" {
 		q += ` AND site_id=?`
@@ -182,7 +185,8 @@ func (s *Store) ListJobs(ctx context.Context, allowSites []string, siteID, actio
 		j := &Job{}
 		var uid, site sql.NullString
 		var fin sql.NullInt64
-		if err := rows.Scan(&j.ID, &j.ServerID, &site, &uid, &j.Action, &j.Params, &j.Status, &j.Error, &j.CreatedAt, &fin); err != nil {
+		var tail string
+		if err := rows.Scan(&j.ID, &j.ServerID, &site, &uid, &j.Action, &j.Params, &j.Status, &j.Error, &j.CreatedAt, &fin, &tail); err != nil {
 			return nil, err
 		}
 		if site.Valid {
@@ -194,6 +198,7 @@ func (s *Store) ListJobs(ctx context.Context, allowSites []string, siteID, actio
 		if fin.Valid {
 			j.FinishedAt = &fin.Int64
 		}
+		j.Step = lastStep(tail)
 		out = append(out, j)
 	}
 	return out, rows.Err()
@@ -201,8 +206,7 @@ func (s *Store) ListJobs(ctx context.Context, allowSites []string, siteID, actio
 
 // ListAppJobs returns the latest App Store and agent update jobs, with the current step of open ones.
 func (s *Store) ListAppJobs(ctx context.Context, limit int) ([]*Job, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, server_id, user_id, action, params, status, error, created_at, finished_at,
-		CASE WHEN status IN ('queued','running','paused') THEN substr(output, -8192) ELSE '' END
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, server_id, user_id, action, params, status, error, created_at, finished_at, `+openTail+`
 		FROM jobs WHERE action LIKE 'app.%' OR action = 'agent.update' ORDER BY created_at DESC, id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err

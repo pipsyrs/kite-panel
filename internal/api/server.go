@@ -220,6 +220,7 @@ func (s *Server) Handler() http.Handler {
 	p("POST /api/clean", auth.PermClean, s.runClean)
 	p("GET /api/backups", auth.PermBackups, s.listBackups)
 	p("POST /api/backups", auth.PermBackups, s.runBackup)
+	p("POST /api/backups/{id}/cancel", auth.PermBackups, s.cancelBackup)
 	p("POST /api/backups/restore", auth.PermBackups, s.requireSudo(s.restoreBackup))
 	p("POST /api/backups/upload", auth.PermBackups, s.uploadBackup)
 	p("POST /api/backups/delete", auth.PermBackups, s.deleteBackup)

@@ -77,6 +77,14 @@ func (e *Executor) Backup(ctx context.Context, b spec.BackupJob) (json.RawMessag
 	name := uniqueBackupName(dir, b.Name(), backupExt(b))
 	final := filepath.Join(dir, name)
 	part := final + ".part"
+	if e.steps.total == 0 { // not the safety copy of a restore
+		total := 1
+		if b.Remote != nil {
+			total++
+		}
+		e.startSteps(total)
+		e.beginStep(stepTarget(b))
+	}
 	var err error
 	switch {
 	case e.DryRun:
@@ -88,6 +96,9 @@ func (e *Executor) Backup(ctx context.Context, b spec.BackupJob) (json.RawMessag
 		err = e.backupSite(ctx, b, part)
 	default:
 		err = e.backupDatabase(ctx, b, part)
+	}
+	if err == nil {
+		err = ctx.Err() // cancelled at the last moment
 	}
 	if err == nil && !e.DryRun {
 		err = os.Rename(part, final)
@@ -104,11 +115,21 @@ func (e *Executor) Backup(ctx context.Context, b spec.BackupJob) (json.RawMessag
 	if b.Keep > 0 {
 		e.pruneBackups(dir, b.Name(), b.Keep)
 	}
+	if b.Remote != nil {
+		e.beginStep(stepUpload)
+	}
 	if err := e.uploadOffsite(ctx, b.Remote, b.Kind, b.Name(), final); err != nil {
 		return nil, offsiteErr(err)
 	}
 	out, _ := json.Marshal(map[string]any{"file": name, "size": size, "offsite": b.Remote != nil})
 	return out, nil
+}
+
+func stepTarget(b spec.BackupJob) string {
+	if b.Kind == "site" {
+		return "Website " + b.Domain
+	}
+	return "Database " + b.DBName
 }
 
 func (e *Executor) backupSite(ctx context.Context, b spec.BackupJob, part string) error {
@@ -136,7 +157,7 @@ func (e *Executor) zipSite(ctx context.Context, user, base, part string) error {
 		return err
 	}
 	defer f.Close()
-	c := exec.CommandContext(ctx, "runuser", "-u", user, "--", agentExe(), "archive-zip", base)
+	c := groupCommand(ctx, "runuser", "-u", user, "--", agentExe(), "archive-zip", base)
 	e.Log("$ " + strings.Join(c.Args, " ") + " > " + part)
 	var stderr bytes.Buffer
 	c.Stdout, c.Stderr = f, &stderr
@@ -163,8 +184,10 @@ func (e *Executor) tarDir(ctx context.Context, base, part string, exclude ...str
 	}
 	args = append(args, "--warning=no-file-changed", "-C", base, ".")
 	e.Log("$ tar " + strings.Join(args, " "))
-	c := exec.CommandContext(ctx, "tar", args...)
-	var out bytes.Buffer
+	size := tarSize(ctx, base, exclude)
+	args = append([]string{fmt.Sprintf("--checkpoint=%d", tarCheckpoint), "--checkpoint-action=echo=" + tarMark + "%u"}, args...)
+	c := groupCommand(ctx, "tar", args...)
+	out := tarOutput{onBytes: func(n int64) { e.stepDone(n, size) }}
 	c.Stdout, c.Stderr = &out, &out
 	err := c.Run()
 	e.logOutput(out.String())
@@ -188,11 +211,11 @@ func (e *Executor) backupDatabase(ctx context.Context, b spec.BackupJob, part st
 	var w io.Writer = f
 	var gz *gzip.Writer
 	if b.Engine == "mysql" {
-		c = exec.CommandContext(ctx, mysqlDumpCLI(), "--protocol=socket", "-uroot", "--single-transaction", "--quick", "--routines", "--triggers", "--events", "--default-character-set=utf8mb4", b.DBName)
+		c = groupCommand(ctx, mysqlDumpCLI(), "--protocol=socket", "-uroot", "--single-transaction", "--quick", "--routines", "--triggers", "--events", "--default-character-set=utf8mb4", b.DBName)
 		gz = gzip.NewWriter(f)
 		w = gz
 	} else {
-		c = exec.CommandContext(ctx, "runuser", "-u", "postgres", "--", "pg_dump", "-Fc", "--no-password", b.DBName)
+		c = groupCommand(ctx, "runuser", "-u", "postgres", "--", "pg_dump", "-Fc", "--no-password", b.DBName)
 	}
 	e.Log("$ " + strings.Join(c.Args, " ") + " > " + part)
 	var stderr bytes.Buffer
@@ -251,7 +274,10 @@ func (e *Executor) Restore(ctx context.Context, b spec.BackupJob) error {
 	if err != nil || !fi.Mode().IsRegular() {
 		return errors.New("backup file not found")
 	}
+	e.startSteps(2)
+	e.beginStep("Saving the current contents first")
 	if e.DryRun {
+		e.beginStep(stepTarget(b))
 		e.Log("would restore " + path)
 		return nil
 	}
@@ -289,7 +315,8 @@ func (e *Executor) restoreSite(ctx context.Context, b spec.BackupJob, path strin
 		return err
 	}
 	defer f.Close()
-	extract := e.tarExtract(ctx, site, f)
+	e.beginStep(stepTarget(b))
+	extract := e.tarExtract(ctx, site, e.stepFile(f))
 	if strings.HasSuffix(path, ".zip") {
 		extract = e.zipExtract(ctx, site, f)
 	}
@@ -395,8 +422,10 @@ func (e *Executor) restoreDatabase(ctx context.Context, b spec.BackupJob, path s
 	if err != nil {
 		return fmt.Errorf("could not back up the current contents first: %w", err)
 	}
+	e.beginStep(stepTarget(b))
+	dump := e.stepFile(f)
 	if spec.UploadedBackup(path) {
-		return e.importDatabase(ctx, b, f, path) // may hold only some tables: the others stay
+		return e.importDatabase(ctx, b, dump, path) // may hold only some tables: the others stay
 	}
 	var made struct {
 		File string `json:"file"`
@@ -404,7 +433,7 @@ func (e *Executor) restoreDatabase(ctx context.Context, b spec.BackupJob, path s
 	if err := json.Unmarshal(raw, &made); err != nil {
 		return err
 	}
-	return e.replaceDatabase(ctx, b, f, path, filepath.Join(filepath.Dir(path), made.File))
+	return e.replaceDatabase(ctx, b, dump, path, filepath.Join(filepath.Dir(path), made.File))
 }
 
 // replaceDatabase imports a backup made by KitePanel into an emptied database, so tables made

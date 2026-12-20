@@ -1,11 +1,13 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -173,5 +175,34 @@ func TestControlMessages(t *testing.T) {
 	}
 	if got := strings.Join(sent, ","); got != "j1:paused,j1:running" {
 		t.Fatalf("states = %s", got)
+	}
+}
+
+// A cancelled dump must not wait for, or leave behind, the child of runuser.
+func TestGroupCommandKillsChildren(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pid := filepath.Join(t.TempDir(), "pid")
+	var stderr bytes.Buffer
+	c := groupCommand(ctx, "sh", "-c", `sleep 60 & echo $! > "$0.tmp"; mv "$0.tmp" "$0"; wait`, pid)
+	c.Stderr = &stderr // a pipe the child holds open too
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var child int
+	for range 500 {
+		if b, err := os.ReadFile(pid); err == nil {
+			child, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if child == 0 {
+		t.Fatal("the child did not start")
+	}
+	start := time.Now()
+	cancel()
+	if err := c.Wait(); err == nil || time.Since(start) > 10*time.Second {
+		t.Fatalf("err %v after %s", err, time.Since(start))
 	}
 }

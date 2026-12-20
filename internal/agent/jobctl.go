@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"sync"
 	"syscall"
 	"time"
@@ -130,4 +131,13 @@ func killGroup(pgid int) *time.Timer {
 	_ = syscall.Kill(-pgid, syscall.SIGCONT)
 	_ = syscall.Kill(-pgid, syscall.SIGTERM)
 	return time.AfterFunc(10*time.Second, func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+}
+
+// groupCommand is exec.CommandContext for programs that only read: when ctx ends, the whole
+// process group is killed. Killing runuser alone would leave pg_dump running behind it.
+func groupCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	c := exec.CommandContext(ctx, name, args...)
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	return c
 }
