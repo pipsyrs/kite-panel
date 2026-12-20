@@ -158,6 +158,7 @@ type F2BStatus struct {
 	Installed bool             `json:"installed"`
 	Running   bool             `json:"running"`
 	Jails     []Jail           `json:"jails"`
+	NoBlock   bool             `json:"no_block"`           // bans are counted, but the program that blocks is missing
 	SSHJail   *spec.JailConfig `json:"ssh_jail,omitempty"` // our managed settings, if any
 }
 
@@ -216,11 +217,31 @@ func f2bStatus(ctx context.Context) F2BStatus {
 		}
 	}
 	st.SSHJail = readJailConfig()
+	if slices.ContainsFunc(st.Jails, func(j Jail) bool { return j.Name == "sshd" }) {
+		actions, _ := output(ctx, "fail2ban-client", "get", "sshd", "actions")
+		st.NoBlock = cannotBan(actions, haveCmd)
+	}
 	return st
 }
 
-func RenderJail(j spec.JailConfig) string {
-	return fmt.Sprintf("# Managed by KitePanel\n[sshd]\nenabled = %t\nbackend = systemd\nmaxretry = %d\nfindtime = %d\nbantime = %d\n", j.Enabled, j.MaxRetry, j.FindTime, j.BanTime)
+// banTools are the programs Fail2ban's standard actions block with, and their packages.
+// Which one it uses depends on the distribution.
+var banTools = []struct{ cmd, pkg, action string }{{"nft", "nftables", "nftables"}, {"iptables", "iptables", "iptables"}}
+
+// cannotBan reports whether a jail's actions need a program that is not installed. Fail2ban
+// itself lists such an IP as banned and only logs an error.
+func cannotBan(actions string, have func(string) bool) bool {
+	for _, t := range banTools {
+		if strings.Contains(actions, t.action) && !have(t.cmd) {
+			return true
+		}
+	}
+	return false
+}
+
+// RenderJail names the SSH port: a ban only closes the ports of its jail, by default 22.
+func RenderJail(j spec.JailConfig, port int) string {
+	return fmt.Sprintf("# Managed by KitePanel\n[sshd]\nenabled = %t\nport = %d\nbackend = systemd\nmaxretry = %d\nfindtime = %d\nbantime = %d\n", j.Enabled, port, j.MaxRetry, j.FindTime, j.BanTime)
 }
 
 func readJailConfig() *spec.JailConfig {
@@ -418,10 +439,7 @@ func (e *Executor) SecurityRun(ctx context.Context, j spec.SecurityJob) error {
 	case "ssh":
 		return e.applySSH(ctx, *j.SSH, j.KeepPorts)
 	case "jail":
-		if err := e.writeFile(jailConfig, []byte(RenderJail(*j.Jail)), 0o644); err != nil {
-			return err
-		}
-		return e.cmd(ctx, "fail2ban-client", "reload")
+		return e.applyJail(ctx, *j.Jail, e.sshPort(ctx), "restart")
 	}
 	return nil
 }
@@ -438,6 +456,33 @@ func keepsAccess(r UFWRule, ports []int) bool {
 		}
 	}
 	return false
+}
+
+// applyJail writes the SSH jail and restarts Fail2ban (verb: restart, or try-restart to leave a
+// stopped one alone). A reload would not put IPs that are banned already on the new port.
+func (e *Executor) applyJail(ctx context.Context, j spec.JailConfig, port int, verb string) error {
+	var missing []string
+	for _, t := range banTools {
+		if j.Enabled && !e.DryRun && !haveCmd(t.cmd) {
+			missing = append(missing, t.pkg)
+		}
+	}
+	if len(missing) > 0 {
+		_ = e.cmd(ctx, "apt-get", "update") // one broken source must not stop the install
+		if err := e.cmd(ctx, "apt-get", append([]string{"install", "-y", "--no-install-recommends"}, missing...)...); err != nil {
+			return errors.New("could not install " + strings.Join(missing, " and ") + ", which Fail2ban needs to block an IP")
+		}
+	}
+	return e.withRollback(ctx, jailConfig, []byte(RenderJail(j, port)), 0o644, []string{"fail2ban-client", "-t"}, []string{"systemctl", verb, "fail2ban"})
+}
+
+func (e *Executor) sshPort(ctx context.Context) int {
+	if e.DryRun {
+		fakeSec.Lock()
+		defer fakeSec.Unlock()
+		return fakeSec.ssh.Port
+	}
+	return sshStatus(ctx).Port
 }
 
 func (e *Executor) applySSH(ctx context.Context, c spec.SSHConfig, keep []int) error {
@@ -473,9 +518,19 @@ func (e *Executor) applySSH(ctx context.Context, c spec.SSHConfig, keep []int) e
 		if err := e.cmd(ctx, "systemctl", "daemon-reload"); err != nil {
 			return err
 		}
-		return e.cmd(ctx, "systemctl", "restart", "ssh.socket")
+		if err := e.cmd(ctx, "systemctl", "restart", "ssh.socket"); err != nil {
+			return err
+		}
+	} else if err := e.cmd(ctx, "systemctl", "reload", "ssh"); err != nil {
+		return err
 	}
-	return e.cmd(ctx, "systemctl", "reload", "ssh")
+	// Bans must follow SSH to its new port.
+	if jail := readJailConfig(); jail != nil && !e.DryRun && haveCmd("fail2ban-client") {
+		if err := e.applyJail(ctx, *jail, c.Port, "try-restart"); err != nil {
+			return errors.New("the SSH settings are saved, but Fail2ban did not take over the port: save its SSH jail again")
+		}
+	}
+	return nil
 }
 
 // hasAuthorizedKey looks for an SSH key of a user who may log in (root only when allowed).

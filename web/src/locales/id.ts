@@ -2322,6 +2322,8 @@ const id: Record<string, string> = {
   'a forwarder needs 1 to 50 destinations': 'forwarder butuh 1 sampai 50 tujuan',
   'only an owner can restore the panel\'s data': 'hanya owner yang bisa me-restore data panel',
   'Mailboxes and forwarders for your domains: Postfix, Dovecot (IMAP) and OpenDKIM. Managed on the Mail page.': 'Mailbox dan forwarder untuk domain kamu: Postfix, Dovecot (IMAP), dan OpenDKIM. Dikelola di halaman Email.',
+  'the SSH settings are saved, but Fail2ban did not take over the port: save its SSH jail again': 'pengaturan SSH tersimpan, tapi Fail2ban belum memakai port baru: simpan lagi jail SSH-nya',
+  'Fail2ban counts failed logins but cannot block anyone: the firewall program it uses is missing. Save the SSH jail to install it.': 'Fail2ban menghitung login gagal tapi tidak bisa memblokir siapa pun: program firewall yang dipakainya tidak ada. Simpan jail SSH untuk memasangnya.',
 }
 
 export default id

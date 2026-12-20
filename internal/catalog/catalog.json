@@ -1791,7 +1791,9 @@
         {
           "op": "apt_install",
           "packages": [
-            "fail2ban"
+            "fail2ban",
+            "nftables",
+            "iptables"
           ]
         },
         {
