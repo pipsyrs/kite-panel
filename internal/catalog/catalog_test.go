@@ -84,6 +84,8 @@ func TestPlanMariaDBDebian(t *testing.T) {
 // Every app, also one added later, must be removable without leftovers: its remove recipe
 // covers each package it installs, and it names the folders it leaves behind.
 func TestAppsCanBeRemovedCompletely(t *testing.T) {
+	// Firewall programs stay: UFW and Docker use them too, and removing iptables removes UFW.
+	shared := []string{"nftables", "iptables"}
 	for _, a := range Default.Apps {
 		env := Env{Distro: "ubuntu", Codename: "noble", Arch: "amd64", Version: a.Versions[0]}
 		install, _ := a.Plan(ActionInstall, env, nil)
@@ -100,7 +102,7 @@ func TestAppsCanBeRemovedCompletely(t *testing.T) {
 				t.Errorf("%s installs packages but lists no data folders", a.ID)
 			}
 			for _, p := range s.Packages {
-				if !slices.ContainsFunc(removed, func(pat string) bool { ok, _ := path.Match(pat, p); return ok }) {
+				if !slices.Contains(shared, p) && !slices.ContainsFunc(removed, func(pat string) bool { ok, _ := path.Match(pat, p); return ok }) {
 					t.Errorf("%s: package %s is installed but never removed", a.ID, p)
 				}
 			}

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,6 +76,30 @@ func TestFirewallRuleValidate(t *testing.T) {
 	for _, r := range bad {
 		if r.Validate() == nil {
 			t.Errorf("accepted %+v", r)
+		}
+	}
+}
+
+func TestJailFollowsSSHPort(t *testing.T) {
+	if c := RenderJail(spec.JailConfig{Enabled: true, MaxRetry: 3, FindTime: 600, BanTime: 3600}, 2222); !strings.Contains(c, "\nport = 2222\n") {
+		t.Fatal(c)
+	}
+}
+
+func TestCannotBan(t *testing.T) {
+	have := func(cmds ...string) func(string) bool { return func(c string) bool { return slices.Contains(cmds, c) } }
+	for _, c := range []struct {
+		actions string
+		have    func(string) bool
+		want    bool
+	}{
+		{"The jail sshd has the following actions:\nnftables\n", have("iptables"), true},
+		{"The jail sshd has the following actions:\nnftables\n", have("nft"), false},
+		{"The jail sshd has the following actions:\niptables-multiport\n", have("nft"), true},
+		{"The jail sshd has the following actions:\nmy-own-action\n", have(), false},
+	} {
+		if got := cannotBan(c.actions, c.have); got != c.want {
+			t.Errorf("%q: %t", c.actions, got)
 		}
 	}
 }
