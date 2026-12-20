@@ -9,6 +9,20 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.31.2] - 2026-12-20
+
+### Added
+- **A dialog when the connection to the panel is lost.** It appears as soon as the panel cannot be reached, cannot be closed, and goes away by itself once the panel answers again. The page is not reloaded, so what you typed stays. If your session ended meanwhile, the sign-in page opens.
+
+### Changed
+- **Dashboard: the Overview card is gone.** Open alerts, uptime checks and expiring certificates are on the Monitoring page.
+- **Settings: the Monitoring section is gone.** Metric history and website log files are kept as long as you last chose (by default 30 and 31 days).
+
+### Fixed
+- **Dashboard charts started empty after every menu change or refresh.** The live charts now show the last 3 minutes right away, and the chosen time range is remembered.
+- **The reCAPTCHA badge stayed on screen after signing in.** The page now loads anew after a sign-in with reCAPTCHA.
+- A live connection that died without notice, e.g. after changing networks, is now noticed and opened again.
+
 ## [0.31.1] - 2026-12-19
 
 ### Changed
