@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"strings"
 
@@ -33,7 +32,7 @@ func (e *Executor) packFull(ctx context.Context, stage, dst string, names []stri
 	// The manifest goes first so a restore can plan before reading the big parts.
 	args := append([]string{"--create", "--file", "-", "-C", stage}, names...)
 	e.Log("$ tar " + strings.Join(args, " ") + " | gzip > " + dst)
-	c := exec.CommandContext(ctx, "tar", args...)
+	c := groupCommand(ctx, "tar", args...)
 	var stderr bytes.Buffer
 	c.Stdout, c.Stderr = gz, &stderr
 	if err := c.Run(); err != nil {
@@ -100,6 +99,20 @@ func (m *fullManifest) fullMembers() []string {
 	return out
 }
 
+// peekFull reads only the manifest, which comes first.
+func peekFull(p string) *fullManifest {
+	r, closer, err := openFull(p)
+	if err != nil {
+		return nil
+	}
+	defer closer.Close()
+	tr, m := tar.NewReader(r), &fullManifest{}
+	if h, err := tr.Next(); err != nil || path.Clean(h.Name) != "manifest.json" || json.NewDecoder(io.LimitReader(tr, 32<<20)).Decode(m) != nil {
+		return nil
+	}
+	return m
+}
+
 // checkFull reads a whole full backup, every checksum included, and compares it with its
 // manifest. A backup is only kept, and only restored, when this passes.
 func (e *Executor) checkFull(ctx context.Context, p string) (*fullManifest, error) {
@@ -108,6 +121,9 @@ func (e *Executor) checkFull(ctx context.Context, p string) (*fullManifest, erro
 		return nil, err
 	}
 	defer closer.Close()
+	if fi, err := os.Stat(p); err == nil { // the outer gzip only stores, so the sizes match
+		r = &stepReader{e: e, ctx: ctx, r: r, size: fi.Size()}
+	}
 	tr := tar.NewReader(r)
 	var m *fullManifest
 	seen := map[string]bool{}

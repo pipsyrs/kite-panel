@@ -181,6 +181,8 @@ function jobTarget(j: Job): JobTarget {
 }
 
 export interface OpenJobs {
+  open: Job[]
+  reload: () => void
   /** True while a task with this action (and target) is queued, running or paused. */
   running: (action: string, target?: JobTarget) => boolean
   /** Adds a task just started, so its button stays busy without a gap. */
@@ -191,15 +193,18 @@ export interface OpenJobs {
  * The unfinished tasks on the server, of one website or all. Buttons that start a task stay busy
  * with it until it ends, also after a page reload or when another user started it.
  */
-export function useOpenJobs(siteId?: string): OpenJobs {
-  const { data, setData, reload } = useApi<Job[]>(siteId ? `/jobs?open=1&site_id=${siteId}` : '/jobs?open=1')
+export function useOpenJobs(siteId?: string, enabled = true): OpenJobs {
+  const { data, setData, reload } = useApi<Job[]>(!enabled ? null : siteId ? `/jobs?open=1&site_id=${siteId}` : '/jobs?open=1')
   const open = data?.filter((j) => !jobFinished(j.status)) ?? []
   useLive(reload, {
     every: open.length ? 4000 : 0, // in case the event of its end is missed
     minGap: 0,
+    enabled,
     on: (e) => (e.type === 'job.created' || e.type === 'job.done') && (!siteId || (e.data as Job).site_id === siteId),
   })
   return {
+    open,
+    reload,
     running: (action, target = {}) =>
       open.some((j) => {
         if (j.action !== action) return false

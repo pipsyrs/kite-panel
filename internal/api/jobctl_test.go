@@ -13,6 +13,40 @@ import (
 	"github.com/kitepanel/kitepanel/internal/store"
 )
 
+func TestCancelBackupRules(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	sv := &store.Server{Name: "local"}
+	_ = st.CreateServer(ctx, sv)
+	s := &Server{cfg: &config.Config{}, store: st, hub: hub.New(st)}
+	for _, c := range []struct {
+		action, status string
+		want           int
+	}{
+		{spec.ActionRestore, store.JobRunning, 404}, // would leave half of the files
+		{spec.ActionFullRestore, store.JobRunning, 404},
+		{"app.install", store.JobRunning, 404},
+		{spec.ActionBackup, store.JobSuccess, 409},
+		{spec.ActionBackup, store.JobRunning, 409}, // valid, but the agent is offline
+		{spec.ActionFullBackup, store.JobQueued, 409},
+	} {
+		j := &store.Job{ServerID: sv.ID, Action: c.action, Params: "{}"}
+		_ = st.CreateJob(ctx, j)
+		_ = st.SetJobStatus(ctx, j.ID, c.status)
+		req := httptest.NewRequest(http.MethodPost, "/api/backups/"+j.ID+"/cancel", nil)
+		req.SetPathValue("id", j.ID)
+		rec := httptest.NewRecorder()
+		s.cancelBackup(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("%s %s: got %d want %d", c.action, c.status, rec.Code, c.want)
+		}
+	}
+}
+
 func TestControlJobRules(t *testing.T) {
 	st, err := store.Open(t.TempDir())
 	if err != nil {

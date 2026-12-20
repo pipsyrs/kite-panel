@@ -9,6 +9,7 @@ import { jobDone, useLive } from '../lib/live'
 import { ago, bytes, dateTime } from '../lib/format'
 import { holdPage } from '../lib/page'
 import type { Job } from '../lib/types'
+import { useBackupLock } from '../components/backuplock'
 import { JobProgress, useOpenJobs, type OpenJobs } from '../components/jobs'
 import { ActionMenu, Alert, Badge, Button, Card, Checkbox, ConfirmModal, EmptyState, Field, Input, LiveStamp, Loading, Modal, PageHeader, Select, Table, Tabs, useToast } from '../components/ui'
 import { tt, useT } from '../lib/i18n'
@@ -221,6 +222,7 @@ const backingUp = (jobs: OpenJobs, kind: Kind, target: string) => (kind === 'ful
 function RunBackup({ data, jobs, onClose, onDone }: { data: BackupData; jobs: OpenJobs; onClose: () => void; onDone: (job: Job | null) => void }) {
   const t = useT()
   const toast = useToast()
+  const { startBackup } = useBackupLock()
   const [kind, setKind] = useState<Kind>('full')
   const [target, setTarget] = useState('')
   const [format, setFormat] = useState('')
@@ -232,8 +234,7 @@ function RunBackup({ data, jobs, onClose, onDone }: { data: BackupData; jobs: Op
     setBusy(true)
     setError('')
     try {
-      const r = await api.post<Job | { ok: boolean }>('/backups', { kind, target_id: chosen, format: kind === 'site' ? format : '' })
-      onDone('id' in r ? r : null)
+      onDone(await startBackup({ kind, target_id: chosen, format: kind === 'site' ? format : '' }))
     } catch (e) {
       setError(errorMessage(e))
       toast('danger', errorMessage(e))
@@ -385,9 +386,14 @@ export default function Backups() {
   const [unscheduling, setUnscheduling] = useState<Schedule | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
   const jobs = useOpenJobs()
+  const lock = useBackupLock()
   const onJob = (j: Job) => {
     jobs.track(j)
     setJobId(j.id)
+  }
+  const onRestore = (j: Job) => {
+    jobs.track(j)
+    lock.track(j)
   }
   const reload = res.reload
   // Scheduled backups finish on their own: follow them.
@@ -569,8 +575,8 @@ export default function Backups() {
                               loading: backingUp(jobs, s.kind, s.target_id),
                               onClick: async () => {
                                 try {
-                                  const r = await api.post<Job | { ok: boolean }>('/backups', { kind: s.kind, target_id: s.target_id, format: s.format })
-                                  if ('id' in r) onJob(r)
+                                  const r = await lock.startBackup({ kind: s.kind, target_id: s.target_id, format: s.format })
+                                  if (r) jobs.track(r)
                                   else toast('ok', t('Panel backup created'))
                                   reload()
                                 } catch (e) {
@@ -610,7 +616,7 @@ export default function Backups() {
           onClose={() => setRunning(false)}
           onDone={(job) => {
             setRunning(false)
-            if (job) onJob(job)
+            if (job) jobs.track(job)
             else toast('ok', t('Panel backup created'))
             reload()
           }}
@@ -654,7 +660,7 @@ export default function Backups() {
         onConfirm={async () => {
           try {
             const j = await api.post<Job>('/backups/restore', { kind: restoring!.kind, target_id: restoring!.target_id, file: restoring!.file, into: restoring!.kind === 'site' ? into : '' })
-            onJob(j)
+            onRestore(j)
           } catch (e) {
             toast('danger', errorMessage(e))
           }
@@ -700,7 +706,7 @@ export default function Backups() {
           onClose={() => setFullRestore(null)}
           onStarted={(j) => {
             setFullRestore(null)
-            onJob(j)
+            onRestore(j)
           }}
         />
       )}

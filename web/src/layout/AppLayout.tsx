@@ -2,6 +2,7 @@ import { UpdateBanner, UpdateMenu } from '../components/panelupdate'
 import { RepairMenu } from '../components/repair'
 import { CleanMenu } from '../components/cleanup'
 import { DownloadsMenu } from '../components/downloads'
+import { BackupLock } from '../components/backuplock'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { ChevronsLeft, ChevronsRight, Loader2, LogOut, Menu, Monitor, Moon, Sun, UserCircle, X } from 'lucide-react'
@@ -305,7 +306,9 @@ export function AppLayout() {
         <main id="main" className="relative flex flex-1 flex-col overflow-y-auto">
           <div className="w-full min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
             <UpdateBanner />
-            <Outlet />
+            <BackupLock>
+              <Outlet />
+            </BackupLock>
           </div>
           <Footer />
         </main>

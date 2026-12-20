@@ -192,6 +192,31 @@ func (s *Server) runBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, job)
 }
 
+// cancelBackup stops a waiting or running backup. A restore cannot be cancelled: half of one
+// would leave broken files or tables.
+func (s *Server) cancelBackup(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		writeErr(w, 404, "backup not found")
+		return
+	}
+	j, err := s.store.JobByID(r.Context(), id)
+	if err != nil || (j.Action != spec.ActionBackup && j.Action != spec.ActionFullBackup) {
+		writeErr(w, 404, "backup not found")
+		return
+	}
+	if !store.JobOpen(j.Status) {
+		writeErr(w, 409, "the job cannot be cancelled now")
+		return
+	}
+	if err := s.hub.Control(j.ServerID, j.ID, protocol.JobStop); err != nil {
+		writeErr(w, 409, err.Error())
+		return
+	}
+	s.audit(r, "backup.cancelled", j.ID)
+	writeJSON(w, 202, map[string]bool{"ok": true})
+}
+
 func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Kind     string   `json:"kind"`

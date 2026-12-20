@@ -28,6 +28,9 @@ func TestAppJobsAndStates(t *testing.T) {
 		_ = st.AppendJobOutput(ctx, install.ID, l)
 	}
 	_ = st.SetJobStatus(ctx, install.ID, JobPaused)
+	if open, err := st.ListJobs(ctx, nil, "", "app.install", true, 10); err != nil || len(open) != 1 || open[0].Step != "[2/3] apt_install nginx" {
+		t.Fatalf("step of an open job: %+v %v", open, err)
+	}
 	_ = st.FinishJobAs(ctx, agent.ID, JobStopped, "stopped by user")
 
 	jobs, err := st.ListAppJobs(ctx, 10)
