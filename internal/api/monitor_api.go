@@ -360,65 +360,6 @@ func (s *Server) uptimeHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, pts)
 }
 
-// --- dashboard summary ---
-
-// monitorSummary feeds the dashboard: open alerts, expiring certificates and uptime.
-func (s *Server) monitorSummary(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	u := userFrom(ctx)
-	ids, err := s.allowedSites(ctx, u)
-	if err != nil {
-		internalErr(w, r, err)
-		return
-	}
-	f := store.AlertFilter{Status: store.AlertFiring}
-	if !auth.Can(u.Role, auth.PermAuditView) {
-		f.Sites = ids
-		if f.Sites == nil {
-			f.Sites = []string{}
-		}
-	}
-	firing, total, err := s.store.ListAlerts(ctx, f, 10, 0)
-	if err != nil {
-		internalErr(w, r, err)
-		return
-	}
-	sites, err := s.store.ListSites(ctx, ids)
-	if err != nil {
-		internalErr(w, r, err)
-		return
-	}
-	type certInfo struct {
-		SiteID  string `json:"site_id"`
-		Domain  string `json:"domain"`
-		Expires int64  `json:"expires_at"`
-	}
-	certs := []certInfo{}
-	soon := time.Now().AddDate(0, 0, 30).Unix()
-	for _, x := range sites {
-		if x.SSL && x.SSLExpiresAt != nil && *x.SSLExpiresAt < soon {
-			certs = append(certs, certInfo{x.ID, x.Domain, *x.SSLExpiresAt})
-		}
-	}
-	checks, err := s.store.ListUptimeChecks(ctx, ids)
-	if err != nil {
-		internalErr(w, r, err)
-		return
-	}
-	up, down := 0, 0
-	for _, c := range checks {
-		if c.Up != nil && c.Enabled {
-			if *c.Up {
-				up++
-			} else {
-				down++
-			}
-		}
-	}
-	writeJSON(w, 200, map[string]any{"alerts": firing, "alerts_total": total, "certs": certs,
-		"uptime": map[string]int{"up": up, "down": down, "total": len(checks)}})
-}
-
 // --- processes ---
 
 func (s *Server) listProcesses(w http.ResponseWriter, r *http.Request) {

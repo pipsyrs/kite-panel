@@ -15,6 +15,7 @@ let csrfToken = ''
 let onUnauthorized: (() => void) | null = null
 let onReauth: (() => Promise<boolean>) | null = null
 let onSetup2FA: (() => void) | null = null
+let onUnreachable: (() => void) | null = null
 
 export function setCsrf(token: string) {
   csrfToken = token
@@ -22,6 +23,10 @@ export function setCsrf(token: string) {
 
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
+}
+
+export function setUnreachableHandler(fn: () => void) {
+  onUnreachable = fn
 }
 
 /** Asks the user to confirm their identity; resolves false when they cancel. */
@@ -53,6 +58,7 @@ async function request<T>(method: string, path: string, body?: unknown, raw?: Bl
       credentials: 'same-origin',
     })
   } catch {
+    onUnreachable?.()
     throw new ApiError(0, 'Cannot reach the panel. Check your connection.')
   }
   const data = res.headers.get('content-type')?.includes('application/json') ? await res.json() : null

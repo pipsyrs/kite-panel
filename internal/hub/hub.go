@@ -89,12 +89,19 @@ type minuteAgg struct {
 	p      store.MetricPoint
 }
 
+// The live charts show the last 3 minutes (one sample every 2 seconds).
+const (
+	recentSamples = 90
+	recentSeconds = 180
+)
+
 type Hub struct {
 	store   *store.Store
 	mu      sync.RWMutex
 	agents  map[string]*agentConn
 	clients map[*Client]struct{}
 	latest  map[string]protocol.Metrics
+	recent  map[string][]protocol.Metrics // what the live charts show, oldest first
 	agg     map[string]*minuteAgg
 	reqSeq  int64
 	pending map[string]chan protocol.Response
@@ -110,7 +117,7 @@ type Hub struct {
 
 func New(s *store.Store) *Hub {
 	return &Hub{store: s, agents: map[string]*agentConn{}, clients: map[*Client]struct{}{},
-		latest: map[string]protocol.Metrics{}, agg: map[string]*minuteAgg{},
+		latest: map[string]protocol.Metrics{}, recent: map[string][]protocol.Metrics{}, agg: map[string]*minuteAgg{},
 		pending: map[string]chan protocol.Response{}, terms: map[string]*TermSink{}, sent: map[string]*agentConn{}}
 }
 
@@ -137,6 +144,22 @@ func (h *Hub) Latest() map[string]protocol.Metrics {
 		out[k] = v
 	}
 	return out
+}
+
+// Recent returns the server's last samples, oldest first, so a page that just opened has its live charts filled.
+func (h *Hub) Recent(id string) []protocol.Metrics {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return slices.Clone(h.recent[id])
+}
+
+// addRecent keeps the sample for Recent and drops the ones too old for the live charts. Needs h.mu.
+func (h *Hub) addRecent(id string, m protocol.Metrics) {
+	r := slices.DeleteFunc(h.recent[id], func(x protocol.Metrics) bool { return x.TS <= m.TS-recentSeconds })
+	if len(r) >= recentSamples {
+		r = slices.Delete(r, 0, len(r)-recentSamples+1)
+	}
+	h.recent[id] = append(r, m)
 }
 
 // Dispatch sends a job to an online agent.
@@ -415,6 +438,7 @@ func (h *Hub) handleAgent(ctx context.Context, a *agentConn, ip string, env prot
 		m.TS = time.Now().Unix() // trust controller clock
 		h.mu.Lock()
 		h.latest[id] = m
+		h.addRecent(id, m)
 		h.mu.Unlock()
 		h.aggregate(ctx, id, m)
 		h.Broadcast(Event{Type: "metrics", Data: m})

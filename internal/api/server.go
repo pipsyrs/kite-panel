@@ -359,7 +359,6 @@ func (s *Server) Handler() http.Handler {
 	p("POST /api/security/fail2ban/{jail}/{op}", sec, s.jailBan)
 
 	// Monitoring: alerts, notification channels, uptime checks and processes.
-	a("GET /api/monitor/summary", s.monitorSummary)
 	a("GET /api/alerts", s.listAlerts)
 	p("POST /api/alerts/{id}/resolve", auth.PermAuditView, s.resolveAlert)
 	p("GET /api/alerts/rules", auth.PermSettingsManage, s.getAlertRules)

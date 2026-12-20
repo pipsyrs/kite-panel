@@ -5,7 +5,7 @@
 - Realtime monitoring and history
 - App Store with official-source recipes, upstream version/EOL checks, daily patch auto-update
 - Multi-user with roles, 2FA, audit log
-- Settings: name, theme colour, security entrance, IP allow-list, sessions, retention
+- Settings: name, theme colour, security entrance, IP allow-list, sessions
 - Signed panel self-update with rollback; installer for Ubuntu/Debian
 
 ## Done - v0.2 (self-hosted websites)

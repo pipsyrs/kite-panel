@@ -338,13 +338,6 @@ export interface ProcInfo {
   kernel: boolean
 }
 
-export interface MonitorSummary {
-  alerts: PanelAlert[]
-  alerts_total: number
-  certs: { site_id: string; domain: string; expires_at: number }[]
-  uptime: { up: number; down: number; total: number }
-}
-
 export interface SiteExtras {
   redirects: { from: string; to: string; code: number; prefix: boolean }[]
   protect: { enabled: boolean; path: string; users: { name: string; password?: string }[] }

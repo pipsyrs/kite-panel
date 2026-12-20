@@ -7,7 +7,9 @@ import type { MetricPoint, Server } from '../lib/types'
 import { LineChart, type Point } from './charts'
 import { Alert, CapacityBar, Card, CardHeader, Segmented } from './ui'
 
-type Range = 'live' | '1h' | '24h' | '7d' | '30d'
+const RANGES = ['live', '1h', '24h', '7d', '30d'] as const
+type Range = (typeof RANGES)[number]
+const RANGE_KEY = 'kp-chart-range'
 const S1 = 'var(--kp-series-1)'
 const S2 = 'var(--kp-series-2)'
 const P = 'var(--kp-primary)'
@@ -52,7 +54,12 @@ export function MetricCards({ server }: { server: Server }) {
 export function Monitoring() {
   const rt = useRealtime()
   const tr = useT()
-  const [range, setRange] = useState<Range>('live')
+  // The chosen range survives leaving the page and a refresh.
+  const [range, setRange] = useState<Range>(() => RANGES.find((r) => r === localStorage.getItem(RANGE_KEY)) ?? 'live')
+  const pick = (r: Range) => {
+    localStorage.setItem(RANGE_KEY, r)
+    setRange(r)
+  }
   const hist = useApi<MetricPoint[]>(range === 'live' ? null : `/server/metrics?range=${range}`)
   const live = rt.history
 
@@ -88,14 +95,8 @@ export function Monitoring() {
         <Segmented
           label={tr('Time range')}
           value={range}
-          onChange={setRange}
-          options={[
-            { value: 'live', label: tr('Live') },
-            { value: '1h', label: '1h' },
-            { value: '24h', label: '24h' },
-            { value: '7d', label: '7d' },
-            { value: '30d', label: '30d' },
-          ]}
+          onChange={pick}
+          options={RANGES.map((r) => ({ value: r, label: r === 'live' ? tr('Live') : r }))}
         />
       </div>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
