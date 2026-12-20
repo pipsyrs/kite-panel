@@ -3,6 +3,7 @@ import { RepairMenu } from '../components/repair'
 import { CleanMenu } from '../components/cleanup'
 import { DownloadsMenu } from '../components/downloads'
 import { BackupLock } from '../components/backuplock'
+import { ErrorBoundary } from '../components/errorboundary'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { ChevronsLeft, ChevronsRight, Loader2, LogOut, Menu, Monitor, Moon, Sun, UserCircle, X } from 'lucide-react'
@@ -142,8 +143,13 @@ function UserMenu() {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', onKey)
+    }
   }, [])
   if (!me) return null
   return (
@@ -257,6 +263,12 @@ export function AppLayout() {
   const loc = useLocation()
   const t = useT()
   useEffect(() => setMobile(false), [loc.pathname])
+  useEffect(() => {
+    if (!mobile) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMobile(false)
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [mobile])
   useEffect(() => localStorage.setItem('kp-sidebar', collapsed ? '1' : '0'), [collapsed])
 
   return (
@@ -307,7 +319,9 @@ export function AppLayout() {
           <div className="w-full min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
             <UpdateBanner />
             <BackupLock>
-              <Outlet />
+              <ErrorBoundary resetKey={loc.pathname}>
+                <Outlet />
+              </ErrorBoundary>
             </BackupLock>
           </div>
           <Footer />

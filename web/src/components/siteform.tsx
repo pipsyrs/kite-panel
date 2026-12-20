@@ -131,20 +131,20 @@ function DocRootInput({ value, domain, placeholder, siteId, onChange }: { value:
       {open && siteId && (
         <ul className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-border bg-surface py-1 font-mono text-[13px] shadow-lg">
           <li>
-            <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted" onClick={() => (onChange(''), setOpen(false))}>
+            <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-surface-2" onClick={() => (onChange(''), setOpen(false))}>
               <Globe className="size-4 text-subtle" aria-hidden /> {tr('(website folder)')}
             </button>
           </li>
           {dir && (
             <li>
-              <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted" onClick={() => pick(dir.split('/').slice(0, -1).join('/'))}>
+              <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-surface-2" onClick={() => pick(dir.split('/').slice(0, -1).join('/'))}>
                 <CornerLeftUp className="size-4 text-subtle" aria-hidden /> ..
               </button>
             </li>
           )}
           {folders.map((f) => (
             <li key={f.name}>
-              <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted" onClick={() => pick(dir ? `${dir}/${f.name}` : f.name)}>
+              <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-surface-2" onClick={() => pick(dir ? `${dir}/${f.name}` : f.name)}>
                 <Folder className="size-4 text-primary-text" aria-hidden /> {dir ? `${dir}/` : ''}
                 {f.name}
               </button>
@@ -221,7 +221,7 @@ export function SiteFields({
   const php = phpVersions(server)
   const www = value.domain && !value.domain.startsWith('www.') ? `www.${value.domain.trim()}` : ''
   const touched = useTouched()
-  const badAlias = value.aliases.split(/\s+/).find((a) => a && domainError(a))
+  const badAlias = value.aliases.split(/[\s,]+/).find((a) => a && domainError(a))
 
   return (
     <div className="space-y-4">

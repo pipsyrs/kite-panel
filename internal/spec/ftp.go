@@ -3,6 +3,7 @@ package spec
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -29,6 +30,32 @@ func (a FTPAccount) Validate() error {
 	return nil
 }
 
+// serviceUsers are accounts that system packages create or look up by name. An SFTP login
+// with such a name shares a website's UID, and the package would run its service as it.
+var serviceUsers = strings.Fields(`
+	daemon bin sync games man lp mail news uucp proxy www backup list irc gnats nobody apt
+	messagebus syslog tcpdump sshd ssh ntp ntpsec chrony avahi polkitd rtkit tss uuidd landscape
+	nginx apache apache2 httpd caddy lsadm litespeed openlitespeed haproxy varnish tomcat
+	mariadb mongodb mongod redis valkey keydb memcache memcached elasticsearch opensearch
+	rabbitmq couchdb influxdb clickhouse pgadmin pgbouncer phpmyadmin
+	postfix postdrop dovecot dovenull vmail opendkim opendmarc rspamd spamd amavis clamav exim
+	ftp ftpuser pureftpd proftpd vsftpd bind named unbound dnsmasq certbot
+	docker containerd git gitea gitlab jenkins grafana prometheus loki telegraf zabbix netdata
+	supervisor fail2ban crowdsec node ubuntu debian sudo adm wheel staff users
+	kitepanel`)
+
+// ValidateNew also refuses names kept for system services; accounts made before that rule
+// can still be changed and deleted.
+func (a FTPAccount) ValidateNew() error {
+	if err := a.Validate(); err != nil {
+		return err
+	}
+	if slices.Contains(serviceUsers, a.Username) {
+		return errors.New("that name is reserved")
+	}
+	return nil
+}
+
 // FTPJob creates, re-passwords or deletes one account; All is every account after the change
 // (used to rebuild the SSH configuration).
 type FTPJob struct {
@@ -42,7 +69,11 @@ func (j FTPJob) Validate() error {
 	if j.Op != "create" && j.Op != "password" && j.Op != "delete" {
 		return errors.New("invalid operation")
 	}
-	if err := j.Account.Validate(); err != nil {
+	check := j.Account.Validate
+	if j.Op == "create" {
+		check = j.Account.ValidateNew
+	}
+	if err := check(); err != nil {
 		return err
 	}
 	if j.Op != "delete" && !ValidFTPPassword(j.Password) {

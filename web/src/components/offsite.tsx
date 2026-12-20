@@ -55,8 +55,7 @@ export function OffsiteTab({ jobs, onJob }: { jobs: OpenJobs; onJob: (j: Job) =>
 
   const saved = useSavedForm(res.data, (d) => setF({ ...d, secret_key: '', passphrase: '' }))
 
-  if (res.loading && !res.data) return <Loading />
-  if (!f) return <Alert>{res.error ?? t('Could not load these settings')}</Alert>
+  if (!f) return res.error ? <Alert>{res.error}</Alert> : <Loading />
   const set = (p: Partial<OffsiteSettings>) => setF({ ...f, ...p })
 
   const run = async (what: 'save' | 'test') => {

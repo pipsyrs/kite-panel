@@ -405,6 +405,12 @@ func (e *Executor) SecurityRun(ctx context.Context, j spec.SecurityJob) error {
 	case "ufw_disable":
 		return e.cmd(ctx, "ufw", "disable")
 	case "ufw_default":
+		// Closing incoming traffic must not cut off SSH or the panel.
+		if j.Incoming != "allow" {
+			if err := keep(); err != nil {
+				return err
+			}
+		}
 		return e.cmd(ctx, "ufw", "default", j.Incoming, "incoming")
 	case "ufw_add":
 		r := j.Rule

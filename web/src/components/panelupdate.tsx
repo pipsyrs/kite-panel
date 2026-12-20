@@ -352,7 +352,7 @@ function UpdateRunner({ onClose }: { onClose: () => void }) {
       .catch((e) => {
         setState('failed')
         const msg = errorMessage(e)
-        setLines((x) => (x.some((l) => l.includes(msg)) ? x : [...x, 'Error: ' + msg]))
+        setLines((x) => (x.some((l) => l.includes(msg)) ? x : [...x, t('Error: {msg}', { msg })]))
       })
   }, [add, t])
 

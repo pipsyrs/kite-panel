@@ -4,7 +4,7 @@ import { FolderUp, KeyRound, Plus, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
-import { useApi, useDocumentTitle, useTouched } from '../lib/hooks'
+import { useApi, useDocumentTitle, usePollWhile, useTouched } from '../lib/hooks'
 import { ftpUserError, systemPasswordError } from '../lib/validate'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import { ago } from '../lib/format'
@@ -148,6 +148,7 @@ export default function Ftp() {
   const jobs = useOpenJobs()
   const reload = list.reload
   useRealtimeEvent(useCallback((e: RtEvent) => (e.type === 'server.apps' || (e.type === 'job.done' && (e.data as Job).action === 'ftp.account')) && reload(), [reload]))
+  usePollWhile(!!list.data?.accounts.some((a) => a.status === 'pending' || a.status === 'deleting'), reload)
 
   if (list.loading && !list.data) return <Loading />
   if (!list.data) return <Alert>{list.error ?? t('Could not load FTP accounts')}</Alert>

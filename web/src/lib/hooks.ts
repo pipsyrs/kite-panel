@@ -4,9 +4,11 @@ import { api, ApiError, errorMessage } from './api'
 /**
  * Loads a GET endpoint; `reload` refetches without clearing current data and resolves false when it failed.
  * A failed reload keeps the data next to the error, so pages show the error alone only without data.
+ * After path changed, data is still that of the old path (stale) until the new one has loaded.
  */
 export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null)
+  const [from, setFrom] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(!!path)
   const seq = useRef(0)
@@ -19,6 +21,7 @@ export function useApi<T>(path: string | null) {
       const d = await api.get<T>(path)
       if (n === seq.current) {
         setData(d)
+        setFrom(path)
         setError(null)
       }
       return true
@@ -37,7 +40,7 @@ export function useApi<T>(path: string | null) {
     reload()
   }, [reload])
 
-  return { data, setData, error, loading, reload }
+  return { data, setData, error, loading, reload, stale: from !== path }
 }
 
 export function useDocumentTitle(title: string, panelName = 'KitePanel') {

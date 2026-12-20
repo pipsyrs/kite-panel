@@ -37,6 +37,7 @@ import { DataTable, type Column } from '../components/datatable'
 import { tt, useT } from '../lib/i18n'
 import { useFileTabs } from '../lib/filetabs'
 import { holdPage } from '../lib/page'
+import { flipBit, hasBit, modeOK, shortMode } from '../lib/mode'
 import { TerminalModal } from '../components/terminalview'
 
 interface FileEntry {
@@ -188,6 +189,7 @@ function PromptDialog({
   onClose,
   onSubmit,
   extra,
+  valid,
   success,
 }: {
   title: string
@@ -196,7 +198,10 @@ function PromptDialog({
   submitLabel: string
   onClose: () => void
   onSubmit: (v: Record<string, string>) => Promise<void>
-  extra?: ReactNode
+  /** More controls; they may read and change the fields. */
+  extra?: ReactNode | ((v: Record<string, string>, set: (key: string, value: string) => void) => ReactNode)
+  /** False disables the submit button. */
+  valid?: (v: Record<string, string>) => boolean
   /** Toast shown when onSubmit resolves. */
   success?: string
 }) {
@@ -205,7 +210,9 @@ function PromptDialog({
   const [v, setV] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.initial])))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const blocked = fields.some((f) => !v[f.key]?.trim() && f.key !== 'group') || !(valid?.(v) ?? true)
   const submit = async () => {
+    if (blocked || busy) return // Enter in a field submits too
     setBusy(true)
     setError('')
     try {
@@ -231,7 +238,7 @@ function PromptDialog({
           <Button variant="secondary" onClick={onClose}>
             {t('Cancel')}
           </Button>
-          <Button loading={busy} disabled={fields.some((f) => !v[f.key]?.trim() && f.key !== 'group')} onClick={submit}>
+          <Button loading={busy} disabled={blocked} onClick={submit}>
             {submitLabel}
           </Button>
         </>
@@ -250,7 +257,7 @@ function PromptDialog({
             <Input id={`pd-${f.key}`} autoFocus={i === 0} className={cx(f.mono && 'font-mono text-[13px]')} value={v[f.key]} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
           </Field>
         ))}
-        {extra}
+        {typeof extra === 'function' ? extra(v, (key, value) => setV((x) => ({ ...x, [key]: value }))) : extra}
         <button type="submit" hidden />
       </form>
     </Modal>
@@ -259,24 +266,17 @@ function PromptDialog({
 
 function ModeDialog({ entry, onClose, onSubmit }: { entry: FileEntry; onClose: () => void; onSubmit: (mode: string, recursive: boolean) => Promise<void> }) {
   const t = useT()
-  const [mode, setMode] = useState(entry.mode.slice(-3))
   const [rec, setRec] = useState(false)
-  const digits = mode.padStart(3, '0').slice(-3).split('').map(Number)
-  const bit = (who: number, b: number) => (digits[who] & b) !== 0
-  const flip = (who: number, b: number) => {
-    const d = [...digits]
-    d[who] ^= b
-    setMode(d.join(''))
-  }
   return (
     <PromptDialog
       title={t('Permissions of {name}', { name: entry.name })}
-      fields={[{ key: 'mode', label: t('Mode (octal)'), initial: mode, mono: true }]}
+      fields={[{ key: 'mode', label: t('Mode (octal)'), initial: shortMode(entry.mode), mono: true, hint: t('3 or 4 digits from 0 to 7, for example 644.') }]}
+      valid={(v) => modeOK(v.mode.trim())}
       submitLabel={t('Apply')}
       onClose={onClose}
-      onSubmit={() => onSubmit(mode, rec)}
+      onSubmit={(v) => onSubmit(v.mode.trim(), rec)}
       success={t('Permissions changed')}
-      extra={
+      extra={(v, set) => (
         <>
           <table className="w-full text-center text-[13px]">
             <thead className="text-xs text-muted">
@@ -293,7 +293,7 @@ function ModeDialog({ entry, onClose, onSubmit }: { entry: FileEntry; onClose: (
                   <td className="py-1 text-left text-muted">{tt(who)}</td>
                   {[4, 2, 1].map((b) => (
                     <td key={b}>
-                      <input type="checkbox" aria-label={`${tt(who)}: ${t(b === 4 ? 'Read' : b === 2 ? 'Write' : 'Execute')}`} className="size-4 accent-[var(--kp-primary)]" checked={bit(w, b)} onChange={() => flip(w, b)} />
+                      <input type="checkbox" aria-label={`${tt(who)}: ${t(b === 4 ? 'Read' : b === 2 ? 'Write' : 'Execute')}`} className="size-4 accent-[var(--kp-primary)]" checked={hasBit(v.mode.trim(), w, b)} onChange={() => set('mode', flipBit(v.mode.trim(), w, b))} />
                     </td>
                   ))}
                 </tr>
@@ -302,7 +302,7 @@ function ModeDialog({ entry, onClose, onSubmit }: { entry: FileEntry; onClose: (
           </table>
           {entry.type === 'dir' && <Checkbox label={t('Apply to everything inside')} checked={rec} onChange={(e) => setRec(e.target.checked)} />}
         </>
-      }
+      )}
     />
   )
 }
@@ -386,11 +386,13 @@ export default function Files() {
   const jobs = useRef(new Set<string>())
   const openJobs = useOpenJobs()
   const listing = useApi<{ path: string; entries: FileEntry[]; truncated: boolean }>(scope ? `/files?${new URLSearchParams({ site: String(scope.site), path })}` : null)
+  // Until the new folder has loaded, the old one's files must not show (or be deleted) under its path.
+  const current = listing.stale ? null : listing.data
   // Folder sizes take longer than the list, so they follow it.
   const sizesKey = `${scope?.site ?? ''}:${path}`
   const [sizes, setSizes] = useState<{ key: string; of: Record<string, FolderSize> }>({ key: '', of: {} })
   useEffect(() => {
-    if (!scope || !listing.data?.entries.some((e) => e.type === 'dir')) return
+    if (!scope || !current?.entries.some((e) => e.type === 'dir')) return
     let live = true
     api.get<{ sizes: Record<string, FolderSize> }>(`/files/sizes?${new URLSearchParams({ site: String(scope.site), path })}`).then(
       (d) => live && setSizes({ key: sizesKey, of: d.sizes }),
@@ -400,7 +402,7 @@ export default function Files() {
       live = false
     }
     // A new list means another folder or a change in this one.
-  }, [listing.data])
+  }, [current])
   const reload = listing.reload
   const prune = fileTabs.prune
   useEffect(() => {
@@ -557,8 +559,8 @@ export default function Files() {
 
   const entries = useMemo(() => {
     const f = filter.toLowerCase()
-    return (listing.data?.entries ?? []).filter((e) => !f || e.name.toLowerCase().includes(f))
-  }, [listing.data, filter])
+    return (current?.entries ?? []).filter((e) => !f || e.name.toLowerCase().includes(f))
+  }, [current, filter])
 
   const toggle = (n: string) => setSelected((s) => (s.includes(n) ? s.filter((x) => x !== n) : [...s, n]))
   const open = (e: FileEntry) => (e.type === 'dir' ? go(join(path, e.name)) : e.type === 'file' ? setEditing(join(path, e.name)) : undefined)
@@ -739,8 +741,10 @@ export default function Files() {
             <Alert>{listing.error}</Alert>
           </div>
         )}
-        <DataTable rows={entries} columns={cols} rowKey={(e) => e.name} rowAttrs={rowAttrs} onRowClick={open} loading={listing.loading} dense empty={filter ? t('Nothing matches the filter.') : t('This folder is empty. Drop files here to upload.')} />
-        {listing.data?.truncated && <p className="border-t border-border px-5 py-2 text-xs text-muted">{t('Showing the first 5,000 entries.')}</p>}
+        {(current || !listing.error) && (
+          <DataTable rows={entries} columns={cols} rowKey={(e) => e.name} rowAttrs={rowAttrs} onRowClick={open} loading={listing.loading} dense empty={filter ? t('Nothing matches the filter.') : t('This folder is empty. Drop files here to upload.')} />
+        )}
+        {current?.truncated && <p className="border-t border-border px-5 py-2 text-xs text-muted">{t('Showing the first 5,000 entries.')}</p>}
       </Card>
 
       {term && <TerminalModal {...term} onClose={() => setTerm(null)} />}
@@ -831,7 +835,7 @@ export default function Files() {
       )}
       {dialog?.kind === 'compress' && (
         <PromptDialog
-          title={t('Compress {v0}', { v0: dialog.names.length === 1 ? dialog.names[0] : `${dialog.names.length} items` })}
+          title={t('Compress {v0}', { v0: dialog.names.length === 1 ? dialog.names[0] : t('{n} items', { n: dialog.names.length }) })}
           fields={[{ key: 'name', label: t('Archive name'), initial: `${dialog.names.length === 1 ? dialog.names[0] : 'archive'}.zip`, hint: t('Ends in .zip or .tar.gz') }]}
           submitLabel={t('Compress')}
           onClose={() => setDialog(null)}
@@ -844,19 +848,18 @@ export default function Files() {
       )}
       <ConfirmModal
         open={dialog?.kind === 'delete'}
-        title={dialog?.kind === 'delete' ? t('Delete {v0}?', { v0: dialog.names.length === 1 ? dialog.names[0] : `${dialog.names.length} items` }) : ''}
+        title={dialog?.kind === 'delete' ? t('Delete {v0}?', { v0: dialog.names.length === 1 ? dialog.names[0] : t('{n} items', { n: dialog.names.length }) }) : ''}
         message={t('Folders are deleted with everything inside. This cannot be undone.')}
         confirmLabel={t('Delete')}
         danger
+        success={t('Deleted')}
         onClose={() => setDialog(null)}
-        onConfirm={() =>
-          dialog?.kind === 'delete'
-            ? run(async () => {
-                await api.post('/files/delete', body({ paths: dialog.names.map((n) => join(path, n)) }))
-                setSelected([])
-              }, t('Deleted'))
-            : undefined
-        }
+        onConfirm={async () => {
+          if (dialog?.kind !== 'delete') return
+          await api.post('/files/delete', body({ paths: dialog.names.map((n) => join(path, n)) }))
+          setSelected([])
+          reload()
+        }}
       />
     </>
   )

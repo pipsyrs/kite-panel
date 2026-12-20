@@ -179,11 +179,11 @@ function UploadBackup({ data, onClose, onDone }: { data: BackupData; onClose: ()
         </>
       }
     >
-      <div className="space-y-4">
+      <fieldset disabled={busy} className="space-y-4">
         {error && <Alert>{error}</Alert>}
         <TargetPicker data={data} kind={kind} target={chosen} onKind={(k) => (setKind(k), setTarget(''), setFile(null))} onTarget={setTarget} idPrefix="up" />
         <Field label={t('File')} htmlFor="up-file" hint={uploadHint(kind)}>
-          <Input id="up-file" type="file" accept={uploadAccept[kind]} disabled={busy} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <Input key={kind} id="up-file" type="file" accept={uploadAccept[kind]} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </Field>
         {busy && file && (
           <div aria-live="polite">
@@ -199,7 +199,7 @@ function UploadBackup({ data, onClose, onDone }: { data: BackupData; onClose: ()
           </div>
         )}
         {kind === 'full' && <p className="text-xs text-muted">{t('Large files upload faster from the old server with: rsync -avP server_*.tar.gz root@NEW-SERVER:{root}/full/server/', { root: data.root })}</p>}
-      </div>
+      </fieldset>
     </Modal>
   )
 }
@@ -342,7 +342,7 @@ function EditSchedule({ data, initial, onClose, onSaved }: { data: BackupData; i
               <Select id="sch-day" value={s.weekday} onChange={(e) => setS({ ...s, weekday: Number(e.target.value) })}>
                 {weekdays.map((d, i) => (
                   <option key={d} value={i}>
-                    {d}
+                    {tt(d)}
                   </option>
                 ))}
               </Select>
@@ -458,7 +458,9 @@ export default function Backups() {
               {t('{length} backups · {n3}', { length: data.backups.length, n3: bytes(total) })}
             </span>
           </div>
-          {shown.length === 0 ? (
+          {shown.length === 0 && data.backups.length > 0 ? (
+            <EmptyState icon={<Archive className="size-6" />} title={t('No backups of this type')} />
+          ) : shown.length === 0 ? (
             <EmptyState icon={<Archive className="size-6" />} title={t('No backups yet')} description={t('Back up now, or add a schedule so backups happen every day or week.')} />
           ) : (
             <Table>

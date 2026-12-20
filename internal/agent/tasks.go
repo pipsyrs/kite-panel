@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -689,9 +690,12 @@ func tailFile(path string, n int, maxBytes int64) (string, error) {
 	}
 	off := max(st.Size()-maxBytes, 0)
 	buf := make([]byte, st.Size()-off)
-	if _, err := f.ReadAt(buf, off); err != nil {
+	// The file may shrink between Stat and the read (log rotation): keep what was read.
+	got, err := f.ReadAt(buf, off)
+	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
+	buf = buf[:got]
 	lines := strings.Split(strings.TrimRight(string(buf), "\n"), "\n")
 	if off > 0 && len(lines) > 0 {
 		lines = lines[1:] // first line is likely partial
