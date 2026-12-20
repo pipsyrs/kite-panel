@@ -294,6 +294,28 @@ func TestWebServersEndToEnd(t *testing.T) {
 	}
 }
 
+// Apache refuses a config whose runtime folder is missing, and systemd has it only while the
+// unit runs: the config test makes it, and takes back only what it made.
+func TestMakeRunDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "kp-web-x")
+	for _, existed := range []bool{false, true} {
+		if existed {
+			os.Mkdir(dir, 0o700)
+		}
+		undo, err := makeRunDir(dir, os.Getuid(), os.Getgid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+			t.Fatalf("folder: %v %v", fi, err)
+		}
+		undo()
+		if fileExists(dir) != existed {
+			t.Errorf("existed before: %v, exists after: %v", existed, !existed)
+		}
+	}
+}
+
 // Only the website's own process and nginx reach its PHP, and its token stays private.
 func TestWebServerIsolation(t *testing.T) {
 	p := DefaultSitePaths("apache-php.example.com")

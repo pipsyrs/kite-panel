@@ -360,11 +360,33 @@ func (e *Executor) installWebConf(ctx context.Context, s spec.Site, path string,
 	}
 	defer os.RemoveAll(home)
 	_ = os.Chown(home, int(cred.Uid), int(cred.Gid))
+	undo, err := makeRunDir("/run/"+webRunDir(s.Domain), int(cred.Uid), int(cred.Gid))
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
 	if err := e.cmdEnvAs(ctx, []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + home, "LANG=C.UTF-8"}, cred, w.bin, args...); err != nil {
 		_ = os.Remove(tmp)
+		undo()
 		return fmt.Errorf("the %s config is not valid, so nothing was changed: the job log shows why", spec.WebServers[s.WebServer])
 	}
 	return os.Rename(tmp, path)
+}
+
+// makeRunDir creates a web server's folder below /run: Apache refuses a config that names a
+// missing one, and systemd has it only while the unit runs (it takes this one over at the start).
+// undo removes it again if it is new.
+func makeRunDir(dir string, uid, gid int) (undo func(), err error) {
+	if err := os.Mkdir(dir, 0o700); os.IsExist(err) {
+		return func() {}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if err := os.Chown(dir, uid, gid); err != nil {
+		_ = os.Remove(dir)
+		return nil, err
+	}
+	return func() { _ = os.Remove(dir) }, nil
 }
 
 // writeGroupFile writes a root-owned file only root and the website's user can read.

@@ -333,8 +333,7 @@ func (e *Executor) syncPMA(ctx context.Context, t spec.DBTools) error {
 			}
 		}
 	}
-	return e.withRollback(ctx, pmaPool(t.PHP), []byte(RenderToolsPool(nginxUser())), 0o644,
-		[]string{"php-fpm" + t.PHP, "-t"}, []string{"systemctl", "reload-or-restart", "php" + t.PHP + "-fpm"})
+	return e.applyFPM(ctx, t.PHP, pmaPool(t.PHP), []byte(RenderToolsPool(nginxUser())), "reload-or-restart")
 }
 
 // setupPgAdmin creates the first login (only when given) and starts pgAdmin. The password
