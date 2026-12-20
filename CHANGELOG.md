@@ -9,6 +9,16 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.32.0] - 2026-12-20
+
+### Added
+- **WordPress and Laravel in one step.** Add website → PHP → Application: WordPress or Laravel now also installs it, with its database, configuration and, if you like, a Let's Encrypt certificate. WordPress comes fully set up: choose the admin username and email, and the password is shown once at the end. Laravel (PHP 8.2 or newer, needs Composer from the App Store) comes in production mode with its tables created, on MariaDB, MySQL or PostgreSQL. If the domain does not point to the server yet, the website is installed over http and the certificate can be requested later. A failed installation removes its files and database again. Turn "Install ... now" off to upload your own files, as before.
+
+### Fixed
+- **Websites on Apache could not be created**, and one that was turned off could not be turned on again ("the Apache config is not valid").
+- **Visitors of other PHP websites could get a 502** whenever a website was created, saved or deleted: PHP-FPM cut their running requests. These now get up to 5 seconds to finish. A `process_control_timeout` of your own in `php-fpm.conf` is kept. It takes effect after the first website you save for each PHP version.
+- Deleting a website with its files also ends the processes of its user (requests, SFTP sessions), which could keep the user on the server.
+
 ## [0.31.4] - 2026-12-20
 
 ### Security
