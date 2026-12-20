@@ -336,8 +336,58 @@ func (e *Executor) applyPool(ctx context.Context, s spec.Site, p SitePaths, ngin
 		return nil
 	}
 	path := poolPath(s.PHPVersion, s.Domain)
-	return e.withRollback(ctx, path, []byte(RenderFPMPool(s, p, nginxUser)), 0o644,
-		[]string{"php-fpm" + s.PHPVersion, "-t"}, []string{"systemctl", "reload", "php" + s.PHPVersion + "-fpm"})
+	return e.applyFPM(ctx, s.PHPVersion, path, []byte(RenderFPMPool(s, p, nginxUser)), "reload")
+}
+
+// fpmGrace is how long a reload lets running requests finish. All websites of a PHP version
+// share the reload, and new requests wait meanwhile, so one slow page must not hold it up long.
+const fpmGrace = 5 * time.Second
+
+var fpmGraceRe = regexp.MustCompile(`(?m)^\s*process_control_timeout\s*=`)
+
+// applyFPM installs a pool and returns when PHP-FPM runs with it.
+func (e *Executor) applyFPM(ctx context.Context, version, path string, data []byte, reload string) error {
+	// Without it a reload cuts every running request of every website: visitors get a 502.
+	dir := "/etc/php/" + version + "/fpm"
+	main, _ := os.ReadFile(dir + "/php-fpm.conf")
+	global := dir + "/pool.d/kp-global.conf"
+	switch own := fpmGraceRe.Match(main); { // the admin's own value in php-fpm.conf wins
+	case own:
+		if err := e.removeFile(global); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	case !fileExists(global):
+		conf := iniHeader + fmt.Sprintf("[global]\nprocess_control_timeout = %ds\n", int(fpmGrace.Seconds()))
+		if err := e.writeFile(global, []byte(conf), 0o644); err != nil {
+			return err
+		}
+	}
+	pid := "/run/php/php" + version + "-fpm.pid"
+	before, _ := os.Stat(pid)
+	if err := e.withRollback(ctx, path, data, 0o644, []string{"php-fpm" + version, "-t"}, []string{"systemctl", reload, "php" + version + "-fpm"}); err != nil {
+		return err
+	}
+	if before != nil && !e.DryRun {
+		waitRewritten(ctx, pid, before, 2*fpmGrace+2*time.Second)
+	}
+	return nil
+}
+
+// waitRewritten waits until a file is written anew: systemctl returns before PHP-FPM has
+// reloaded, and PHP-FPM writes its pid file again when it has.
+func waitRewritten(ctx context.Context, path string, before os.FileInfo, limit time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	for {
+		if now, err := os.Stat(path); err == nil && now.Size() > 0 && !now.ModTime().Equal(before.ModTime()) {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 func (e *Executor) applyVhost(ctx context.Context, s spec.Site, p SitePaths, withSSL bool) error {
@@ -531,6 +581,10 @@ func (e *Executor) SiteDelete(ctx context.Context, d spec.SiteDelete) error {
 	if !d.DeleteFiles {
 		e.Log("files kept in " + p.Base)
 		return nil
+	}
+	if _, err := user.Lookup(s.User); err == nil && s.User != "" {
+		// A request or SFTP session still open would write files again and keep the user.
+		_ = e.cmd(ctx, "pkill", "-KILL", "-u", s.User)
 	}
 	e.removeCert(ctx, s.Domain)
 	dirs := []string{p.Base, p.LogDir}
