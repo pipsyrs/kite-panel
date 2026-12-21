@@ -2479,6 +2479,10 @@ const id: Record<string, string> = {
   'Directives added to the generated config of this website, such as headers, caching or extra locations. The panel keeps writing the rest, so later changes in Settings and SSL still apply.': 'Direktif yang ditambahkan ke config hasil generate website ini, seperti header, caching, atau location tambahan. Panel tetap menulis sisanya, jadi perubahan di Pengaturan dan SSL tetap berlaku.',
   'This website uses your own config below, which does not include the snippet. Switch back to the generated config to use it.': 'Website ini memakai config Anda sendiri di bawah, yang tidak menyertakan snippet. Kembali ke config hasil generate untuk memakainya.',
   'Included in each server block (HTTP and HTTPS) from {path}. It is tested with nginx -t; if the test fails, the previous snippet stays. Do not add a "location /": the generated config has one.': 'Disertakan di setiap server block (HTTP dan HTTPS) dari {path}. Diuji dengan nginx -t; jika gagal, snippet sebelumnya tetap dipakai. Jangan menambah "location /": config hasil generate sudah memilikinya.',
+  // v0.34: restores as the database's own user
+  'All tables of the database are replaced by the backup from {dateTime}. A backup of the current contents is made first.': 'Semua tabel database diganti dengan backup dari {dateTime}. Isi saat ini dibackup lebih dulu.',
+  'The backup is loaded as the database\'s own user, so it cannot change other databases.': 'Backup dimuat sebagai user database itu sendiri, sehingga tidak bisa mengubah database lain.',
+  'The panel does not hold this database\'s password. Reset it in Databases first; the restore signs in with it.': 'Panel tidak menyimpan kata sandi database ini. Reset dulu di Database; restore masuk menggunakan kata sandi itu.',
 }
 
 export default id

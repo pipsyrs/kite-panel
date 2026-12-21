@@ -686,7 +686,9 @@ func (e *Executor) replaceFullDatabase(ctx context.Context, b spec.BackupJob, r 
 	if err := e.backupDatabase(ctx, b, prev); err != nil {
 		return errors.New("the current contents could not be saved first, so nothing was changed")
 	}
-	return e.replaceDatabase(ctx, b, r, label, prev)
+	return e.replaceDatabase(ctx, b, r, label, prev, func(ctx context.Context, r io.Reader, name string) error {
+		return e.importSuperuser(ctx, b, r, name) // the archive is trusted like the configs it holds
+	})
 }
 
 // configAllowed reports whether a member of config.tar.gz may be written: only paths

@@ -48,6 +48,8 @@ interface Schedule {
 interface Target {
   id: string
   label: string
+  /** Databases: the panel holds the password a restore signs in with. */
+  login?: boolean
 }
 
 interface BackupData {
@@ -659,7 +661,13 @@ export default function Backups() {
               {into === 'docroot' && <p className="text-xs text-muted">{t('If the archive holds one top folder (for example public_html/), its contents are used. Logs and panel folders are kept.')}</p>}
             </div>
           ) : (
-            t('All tables of the database are replaced by the backup from {dateTime}. Back it up first if you might need the current data.', { dateTime: dateTime(restoring?.time ?? 0) })
+            <div className="space-y-3">
+              <p>{t('All tables of the database are replaced by the backup from {dateTime}. A backup of the current contents is made first.', { dateTime: dateTime(restoring?.time ?? 0) })}</p>
+              <p className="text-xs text-muted">{t('The backup is loaded as the database\'s own user, so it cannot change other databases.')}</p>
+              {data.databases.find((d) => d.id === restoring?.target_id)?.login === false && (
+                <Alert tone="warn">{t('The panel does not hold this database\'s password. Reset it in Databases first; the restore signs in with it.')}</Alert>
+              )}
+            </div>
           )
         }
         confirmLabel={t('Restore')}

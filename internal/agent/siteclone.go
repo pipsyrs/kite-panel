@@ -189,8 +189,7 @@ func (l *limitBuf) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// copyDatabase streams a dump of the original into the new database. Routines and views keep
-// working as the new database's own user.
+// copyDatabase streams a dump of the original into the new database, loaded as its own login.
 func (e *Executor) copyDatabase(ctx context.Context, d spec.CloneDB) error {
 	var dump *exec.Cmd
 	name := ".sql"
@@ -217,12 +216,8 @@ func (e *Executor) copyDatabase(ctx context.Context, d spec.CloneDB) error {
 		return err
 	}
 	pw.Close()
-	var in io.Reader = pr
-	if d.From.Engine == "mysql" {
-		// DEFINER=`old`@`localhost` would run the copy's routines as the original's user.
-		in = newReplaceReader(pr, []byte("DEFINER=`"+d.From.User+"`@"), []byte("DEFINER=`"+d.To.User+"`@"))
-	}
-	ierr := e.importDatabase(ctx, spec.BackupJob{Kind: "database", Engine: d.To.Engine, DBName: d.To.Name, DBUser: d.To.User}, in, name)
+	// As the new database's login: definers become that login, nothing reaches other databases.
+	ierr := e.importOwned(ctx, loginFor(d.To, d.Port), pr, name)
 	_, _ = io.Copy(io.Discard, pr) // let the dump finish after an import error
 	pr.Close()
 	derr := dump.Wait()
@@ -234,57 +229,6 @@ func (e *Executor) copyDatabase(ctx context.Context, d spec.CloneDB) error {
 		return fmt.Errorf("could not copy into the database %s (see log)", d.To.Name)
 	}
 	return nil
-}
-
-// replaceReader replaces old with new in a stream, also across reads.
-type replaceReader struct {
-	r        io.Reader
-	old, new []byte
-	in, out  []byte
-	buf      []byte
-	eof      bool
-}
-
-func newReplaceReader(r io.Reader, old, new []byte) *replaceReader {
-	return &replaceReader{r: r, old: old, new: new}
-}
-
-func (x *replaceReader) Read(p []byte) (int, error) {
-	for len(x.out) == 0 {
-		if x.eof {
-			if len(x.in) == 0 {
-				return 0, io.EOF
-			}
-			x.out, x.in = x.in, nil
-			break
-		}
-		if x.buf == nil {
-			x.buf = make([]byte, 64<<10)
-		}
-		n, err := x.r.Read(x.buf)
-		x.in = append(x.in, x.buf[:n]...)
-		if err == io.EOF {
-			x.eof = true
-		} else if err != nil {
-			return 0, err
-		}
-		// Replace every whole match, then hold back a tail that may start one.
-		var out []byte
-		in := x.in
-		for i := bytes.Index(in, x.old); i >= 0; i = bytes.Index(in, x.old) {
-			out = append(append(out, in[:i]...), x.new...)
-			in = in[i+len(x.old):]
-		}
-		keep := min(len(x.old)-1, len(in))
-		if x.eof {
-			keep = 0
-		}
-		x.out = append(out, in[:len(in)-keep]...)
-		x.in = append([]byte(nil), in[len(in)-keep:]...)
-	}
-	n := copy(p, x.out)
-	x.out = x.out[n:]
-	return n, nil
 }
 
 // cloneConfigure points a WordPress or Laravel copy at its own databases and address.
