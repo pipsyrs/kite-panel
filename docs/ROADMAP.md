@@ -88,16 +88,20 @@
 ## Done - v0.32
 - **One-click WordPress / Laravel**: website, database, download, `wp-config.php`/`.env` and SSL in one step
 
-## Planned
-- **WAF report and export per period**: CSV/PDF per month or year from the permanent history, for audits (today: CSV of the loaded events)
-- **Clone / staging website**: copy a website and its database to a subdomain
-- **Disk usage per website**, with an optional quota and alert (today: folder sizes in Files)
-- **Webmail** for the mail server
-- **Import from Plesk**: read a Plesk backup file and recreate its websites (files, domains) and databases; a report lists what has to be set up by hand (mail, DNS, cron, FTP, SSL)
-- **SFTP as an off-site backup target**, as an alternative to S3-compatible storage
-- **phpMyAdmin single sign-on** from the panel
-- Nginx snippets per website as a separate include (today: the full per-website config editor)
+## Done - v0.33
+- WAF reports per month or year as CSV / PDF
+- Copy a website (staging) with its databases
+- Disk usage per website with an optional quota and alert
+- Webmail (Roundcube) for the mail server
+- Import from Plesk backups, with a list of what to set up by hand
+- SFTP as an off-site backup target
+- phpMyAdmin single sign-on from the panel
+- Nginx snippets per website as a separate include
+
+## Planned - v1.0
+See [V1-PLAN.md](V1-PLAN.md).
 
 ## Later
+- **Export for Plesk**: a backup Plesk can restore (import from Plesk: done in v0.33)
 - WAF request body inspection (optional Coraza/ModSecurity); heavy and prone to false blocks, so off by default
 - OpenLiteSpeed as a web server per website (Apache and Caddy: done in v0.28)
