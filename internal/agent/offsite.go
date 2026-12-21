@@ -16,9 +16,16 @@ import (
 	"github.com/kitepanel/kitepanel/internal/spec"
 )
 
-func offsiteClient(r *spec.RemoteStore) *offsite.Client {
+func offsiteClient(r *spec.RemoteStore) offsite.Store {
+	if r.Type == spec.RemoteSFTP {
+		return offsite.NewSFTP(sftpConfig(r))
+	}
 	return offsite.New(offsite.Config{Endpoint: r.Endpoint, Region: r.Region, Bucket: r.Bucket,
 		AccessKey: r.AccessKey, SecretKey: r.SecretKey, PathStyle: r.PathStyle})
+}
+
+func sftpConfig(r *spec.RemoteStore) offsite.SFTPConfig {
+	return offsite.SFTPConfig{Host: r.Host, User: r.User, Password: r.Password, PrivateKey: r.PrivateKey, HostKey: r.HostKey, Dir: r.Dir}
 }
 
 // uploadOffsite copies a finished backup to the bucket, encrypted when a passphrase is set,
@@ -43,7 +50,7 @@ func (e *Executor) uploadOffsite(ctx context.Context, r *spec.RemoteStore, kind,
 		}
 		src = enc
 	}
-	e.Log(fmt.Sprintf("upload to %s/%s/%s", r.Endpoint, r.Bucket, key))
+	e.Log(fmt.Sprintf("upload to %s/%s", r.Describe(), key))
 	if e.DryRun {
 		return nil
 	}
@@ -82,7 +89,7 @@ func encryptFile(src, dst, pass string) error {
 }
 
 // pruneOffsite deletes the oldest copies; uploaded ("-up") files are never removed.
-func (e *Executor) pruneOffsite(ctx context.Context, c *offsite.Client, r *spec.RemoteStore, kind, name string) {
+func (e *Executor) pruneOffsite(ctx context.Context, c offsite.Store, r *spec.RemoteStore, kind, name string) {
 	objs, err := c.List(ctx, r.ObjectDir(kind, name))
 	if err != nil {
 		e.Log("could not list old off-site copies: " + err.Error())
@@ -146,7 +153,7 @@ func (e *Executor) OffsiteFetch(ctx context.Context, f spec.OffsiteFetch) (json.
 			return nil, errors.New("this backup is encrypted: set the passphrase in the off-site storage settings")
 		}
 	}
-	e.Log(fmt.Sprintf("download %s/%s/%s", f.Remote.Endpoint, f.Remote.Bucket, key))
+	e.Log(fmt.Sprintf("download %s/%s", f.Remote.Describe(), key))
 	if e.DryRun {
 		return json.Marshal(map[string]any{"file": f.File})
 	}
@@ -196,11 +203,29 @@ func (e *Executor) OffsiteFetch(ctx context.Context, f spec.OffsiteFetch) (json.
 	return json.Marshal(map[string]any{"file": f.File, "size": fi.Size()})
 }
 
-// offsiteTest writes and deletes a small object, so a bad key or bucket shows at once.
+// offsiteTest writes and deletes a small object, so a bad key or bucket shows at once. An SFTP
+// server whose host key is not pinned yet answers with its key, for the user to trust.
 func (r *RPC) offsiteTest(ctx context.Context, req protocol.Request) (any, error) {
 	var rs spec.RemoteStore
 	if err := params(req, &rs); err != nil {
 		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 13*time.Second) // the panel waits 15s for an answer
+	defer cancel()
+	if rs.Type == spec.RemoteSFTP && rs.HostKey == "" {
+		probe := rs
+		probe.HostKey = "SHA256:" + strings.Repeat("A", 43) // only to check the other fields
+		if err := probe.Validate(); err != nil {
+			return nil, userErr(err.Error())
+		}
+		if r.DryRun {
+			return map[string]any{"host_key": "SHA256:" + strings.Repeat("0", 43)}, nil
+		}
+		fp, err := offsite.NewSFTP(sftpConfig(&rs)).HostKeyOf(ctx)
+		if err != nil {
+			return nil, userErr(err.Error())
+		}
+		return map[string]any{"host_key": fp}, nil
 	}
 	if err := rs.Validate(); err != nil {
 		return nil, userErr(err.Error())
@@ -208,8 +233,6 @@ func (r *RPC) offsiteTest(ctx context.Context, req protocol.Request) (any, error
 	if r.DryRun {
 		return map[string]bool{"ok": true}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 13*time.Second) // the panel waits 15s for an answer
-	defer cancel()
 	tmp, err := os.CreateTemp("", "kp-offsite-")
 	if err != nil {
 		return nil, err

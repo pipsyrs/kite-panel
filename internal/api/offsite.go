@@ -47,7 +47,20 @@ func (s *Server) offsiteRemote(ctx context.Context) *spec.RemoteStore {
 }
 
 type offsiteView struct {
-	Enabled       bool   `json:"enabled"`
+	Enabled bool   `json:"enabled"`
+	Type    string `json:"type"` // s3 | sftp
+	// SFTP
+	Host       string `json:"host"`
+	User       string `json:"user"`
+	Password   string `json:"password,omitempty"`    // write only
+	PrivateKey string `json:"private_key,omitempty"` // write only
+	HostKey    string `json:"host_key"`
+	Dir        string `json:"dir"`
+	PassSet    bool   `json:"password_set"`
+	KeySet     bool   `json:"private_key_set"`
+	ClearPw    bool   `json:"clear_password,omitempty"`
+	ClearKey   bool   `json:"clear_private_key,omitempty"`
+	// S3
 	Endpoint      string `json:"endpoint"`
 	Region        string `json:"region"`
 	Bucket        string `json:"bucket"`
@@ -64,35 +77,66 @@ type offsiteView struct {
 }
 
 func (s *Server) getOffsite(w http.ResponseWriter, r *http.Request) {
-	v := offsiteView{Region: "auto", Keep: 14}
+	v := offsiteView{Type: "s3", Region: "auto", Keep: 14, Dir: "kitepanel-backups"}
 	if c := s.offsite(r.Context()); c != nil {
-		v = offsiteView{Enabled: c.Enabled, Endpoint: c.Endpoint, Region: c.Region, Bucket: c.Bucket, Prefix: c.Prefix,
+		v = offsiteView{Enabled: c.Enabled, Type: c.Type, Endpoint: c.Endpoint, Region: c.Region, Bucket: c.Bucket, Prefix: c.Prefix,
 			AccessKey: c.AccessKey, PathStyle: c.PathStyle, Keep: c.Keep, Configured: true,
-			SecretSet: c.SecretKey != "", PassphraseSet: c.Passphrase != ""}
+			SecretSet: c.SecretKey != "", PassphraseSet: c.Passphrase != "",
+			Host: c.Host, User: c.User, HostKey: c.HostKey, Dir: c.Dir, PassSet: c.Password != "", KeySet: c.PrivateKey != ""}
+		if v.Type == "" {
+			v.Type = "s3"
+		}
 	}
 	writeJSON(w, 200, v)
 }
 
 // offsiteInput merges the form with the stored secrets (empty secret fields keep them).
-func (s *Server) offsiteInput(w http.ResponseWriter, r *http.Request) (*offsiteConfig, bool) {
+func (s *Server) offsiteInput(w http.ResponseWriter, r *http.Request, test bool) (*offsiteConfig, bool) {
 	var in offsiteView
 	if !readJSON(w, r, &in) {
 		return nil, false
 	}
-	c := offsiteConfig{Enabled: in.Enabled, RemoteStore: spec.RemoteStore{
-		Endpoint: strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(in.Endpoint, "https://"), "http://"))),
-		Region:   strings.TrimSpace(in.Region), Bucket: strings.TrimSpace(in.Bucket), Prefix: strings.Trim(strings.TrimSpace(in.Prefix), "/"),
-		AccessKey: strings.TrimSpace(in.AccessKey), SecretKey: in.SecretKey, PathStyle: in.PathStyle, Passphrase: in.Passphrase, Keep: in.Keep}}
-	c.Endpoint = strings.TrimSuffix(c.Endpoint, "/")
+	c := offsiteConfig{Enabled: in.Enabled, RemoteStore: spec.RemoteStore{Passphrase: in.Passphrase, Keep: in.Keep}}
+	if in.Type == spec.RemoteSFTP {
+		c.Type = spec.RemoteSFTP
+		c.Host, c.User = strings.TrimSpace(strings.TrimPrefix(in.Host, "sftp://")), strings.TrimSpace(in.User)
+		c.Password, c.PrivateKey = in.Password, strings.TrimSpace(strings.ReplaceAll(in.PrivateKey, "\r\n", "\n"))
+		if c.PrivateKey != "" {
+			c.PrivateKey += "\n"
+		}
+		c.HostKey, c.Dir = strings.TrimSpace(in.HostKey), strings.TrimSuffix(strings.TrimSpace(in.Dir), "/")
+	} else if in.Type == "s3" || in.Type == "" {
+		c.Endpoint = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(in.Endpoint, "https://"), "http://")))
+		c.Region, c.Bucket, c.Prefix = strings.TrimSpace(in.Region), strings.TrimSpace(in.Bucket), strings.Trim(strings.TrimSpace(in.Prefix), "/")
+		c.AccessKey, c.SecretKey, c.PathStyle = strings.TrimSpace(in.AccessKey), in.SecretKey, in.PathStyle
+		c.Endpoint = strings.TrimSuffix(c.Endpoint, "/")
+	} else {
+		writeErr(w, 422, "invalid storage type")
+		return nil, false
+	}
 	if old := s.offsite(r.Context()); old != nil {
-		if c.SecretKey == "" {
+		// Empty secret fields keep the stored ones, unless the storage itself changed.
+		sameSFTP := old.Type == c.Type && old.Host == c.Host && old.User == c.User
+		if c.Type == "" && old.Type == "" && c.SecretKey == "" {
 			c.SecretKey = old.SecretKey
+		}
+		if c.Type == spec.RemoteSFTP && sameSFTP {
+			if c.Password == "" && !in.ClearPw {
+				c.Password = old.Password
+			}
+			if c.PrivateKey == "" && !in.ClearKey {
+				c.PrivateKey = old.PrivateKey
+			}
 		}
 		if c.Passphrase == "" && !in.ClearPass {
 			c.Passphrase = old.Passphrase
 		}
 	}
-	if err := c.Validate(); err != nil {
+	check := c.RemoteStore
+	if test && check.Type == spec.RemoteSFTP && check.HostKey == "" {
+		check.HostKey = "SHA256:" + strings.Repeat("A", 43) // the test fetches the real one
+	}
+	if err := check.Validate(); err != nil {
 		writeErr(w, 422, err.Error())
 		return nil, false
 	}
@@ -100,7 +144,7 @@ func (s *Server) offsiteInput(w http.ResponseWriter, r *http.Request) (*offsiteC
 }
 
 func (s *Server) putOffsite(w http.ResponseWriter, r *http.Request) {
-	c, ok := s.offsiteInput(w, r)
+	c, ok := s.offsiteInput(w, r, false)
 	if !ok {
 		return
 	}
@@ -109,7 +153,7 @@ func (s *Server) putOffsite(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	detail := c.Endpoint + "/" + c.Bucket
+	detail := c.Describe()
 	if c.Passphrase != "" {
 		detail += " (encrypted)"
 	}
@@ -126,9 +170,10 @@ func (s *Server) deleteOffsite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-// testOffsite checks the form's values (with stored secrets) from the server itself.
+// testOffsite checks the form's values (with stored secrets) from the server itself. An SFTP
+// server without a trusted host key answers with its key instead.
 func (s *Server) testOffsite(w http.ResponseWriter, r *http.Request) {
-	c, ok := s.offsiteInput(w, r)
+	c, ok := s.offsiteInput(w, r, true)
 	if !ok {
 		return
 	}

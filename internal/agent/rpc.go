@@ -67,6 +67,9 @@ func NewRPC(dryRun bool) *RPC {
 	r.handlers[protocol.ReqAppAvailability] = r.appAvailability
 	r.handlers[protocol.ReqSiteStats] = r.siteStats
 	r.handlers[protocol.ReqSiteTraffic] = r.siteTraffic
+	r.handlers[protocol.ReqSiteDisk] = r.siteDisk
+	r.handlers[protocol.ReqPMASSO] = r.pmaSSO
+	r.handlers[protocol.ReqPlesk] = r.plesk
 	r.handlers[protocol.ReqBackupList] = r.backupList
 	r.handlers[protocol.ReqBackupDelete] = r.backupDelete
 	r.handlers[protocol.ReqOffsiteTest] = r.offsiteTest

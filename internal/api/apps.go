@@ -119,7 +119,8 @@ func (s *Server) appPurged(ctx context.Context, j *store.Job, res protocol.JobRe
 		}
 	case spec.MailApp:
 		s.forgetMail(ctx)
-	case "nginx", "php", "phpmyadmin", "pgadmin":
+		s.dbToolsPurged(ctx, "mailserver", "")
+	case "nginx", "php", "phpmyadmin", "pgadmin", "roundcube":
 		s.dbToolsPurged(ctx, in.App, in.Version)
 	}
 }

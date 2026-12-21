@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { OffsiteTab } from '../components/offsite'
+import { PleskTab } from '../components/plesk'
 import { jobDone, useLive } from '../lib/live'
 import { ago, bytes, dateTime } from '../lib/format'
 import { holdPage } from '../lib/page'
@@ -373,8 +374,9 @@ export default function Backups() {
   const { panelName } = useBranding()
   useDocumentTitle(t('Backups'), panelName)
   const toast = useToast()
+  const { can } = useAuth()
   const res = useApi<BackupData>('/backups')
-  const [tab, setTab] = useState<'backups' | 'schedules' | 'offsite'>('backups')
+  const [tab, setTab] = useState<'backups' | 'schedules' | 'offsite' | 'plesk'>('backups')
   const [filter, setFilter] = useState<'all' | Kind>('all')
   const [running, setRunning] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -438,11 +440,14 @@ export default function Backups() {
             { value: 'backups', label: t('Backups ({length})', { length: data.backups.length }) },
             { value: 'schedules', label: t('Schedules ({length})', { length: data.schedules.length }) },
             { value: 'offsite', label: t('Off-site storage') },
+            ...(can('sites.create') ? [{ value: 'plesk' as const, label: t('Import from Plesk') }] : []),
           ]}
         />
       </div>
 
-      {tab === 'offsite' ? (
+      {tab === 'plesk' ? (
+        <PleskTab />
+      ) : tab === 'offsite' ? (
         <OffsiteTab jobs={jobs} onJob={onJob} />
       ) : tab === 'backups' ? (
         <Card>

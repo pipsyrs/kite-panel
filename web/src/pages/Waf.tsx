@@ -91,7 +91,7 @@ interface EventPage {
   approx: boolean
 }
 
-type Tab = 'overview' | 'map' | 'events' | 'sites' | 'lists' | 'region'
+type Tab = 'overview' | 'report' | 'map' | 'events' | 'sites' | 'lists' | 'region'
 
 const ranges = [
   { value: '1', label: '1h' },
@@ -689,6 +689,107 @@ function Region({ data, jobs: { run, running } }: { data: WAFData; jobs: ReturnT
   )
 }
 
+interface WAFReport {
+  period: 'month' | 'year'
+  label: string
+  from: number
+  to: number
+  requests: number
+  blocked: number
+  series: { t: number; requests: number; blocked: number }[]
+  sites: { site: string; requests: number; blocked: number }[]
+  rules: { key: string; count: number }[]
+  ips: { key: string; count: number; country?: string }[]
+  countries: { key: string; count: number }[]
+}
+
+const thisMonth = () => new Date().toISOString().slice(0, 7)
+
+/** Monthly and yearly summaries from the permanent history, for audits: CSV or PDF. */
+function Reports() {
+  const tr = useT()
+  const [period, setPeriod] = useState<'month' | 'year'>('month')
+  const [month, setMonth] = useState(thisMonth)
+  const [year, setYear] = useState(String(new Date().getUTCFullYear()))
+  const value = period === 'month' ? month : year
+  const query = new URLSearchParams({ period, value })
+  const rep = useApi<WAFReport>(value ? `/waf/report?${query}` : null)
+  const years = Array.from({ length: 6 }, (_, i) => String(new Date().getUTCFullYear() - i))
+  const href = (format: 'csv' | 'pdf') => `/api/waf/report?${new URLSearchParams({ period, value, format })}`
+  const r = rep.data
+  const fmt = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, period === 'year' ? { month: 'short', timeZone: 'UTC' } : { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader title={tr('WAF report')} description={tr('Requests and blocks of one month or year (UTC) from the history the panel keeps, with the websites, rules, countries and IP addresses. Download it as CSV for a spreadsheet or as PDF for an audit.')} />
+        <div className="flex flex-wrap items-end gap-3 p-5">
+          <Segmented
+            label={tr('Period')}
+            value={period}
+            onChange={setPeriod}
+            options={[
+              { value: 'month', label: tr('Month') },
+              { value: 'year', label: tr('Year') },
+            ]}
+          />
+          {period === 'month' ? (
+            <Field label={tr('Month')} htmlFor="waf-rep-month">
+              <Input id="waf-rep-month" type="month" max={thisMonth()} value={month} onChange={(e) => setMonth(e.target.value)} className="w-44" />
+            </Field>
+          ) : (
+            <Field label={tr('Year')} htmlFor="waf-rep-year">
+              <Select id="waf-rep-year" value={year} onChange={(e) => setYear(e.target.value)} className="w-32">
+                {years.map((y) => (
+                  <option key={y}>{y}</option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          <div className="flex gap-2">
+            <a className={cx('inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-surface-2', !r && 'pointer-events-none opacity-50')} href={href('csv')} download>
+              <Download className="size-4" /> CSV
+            </a>
+            <a className={cx('inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary-hover', !r && 'pointer-events-none opacity-50')} href={href('pdf')} download>
+              <Download className="size-4" /> PDF
+            </a>
+          </div>
+        </div>
+      </Card>
+      {rep.error && <Alert>{rep.error}</Alert>}
+      {!r ? (
+        rep.loading && <Loading />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Tile label={tr('Requests')} value={r.requests.toLocaleString()} />
+            <Tile label={tr('Blocked')} value={r.blocked.toLocaleString()} />
+            <Tile label={tr('Blocked share')} value={r.requests ? `${((r.blocked / r.requests) * 100).toFixed(2)}%` : '-'} />
+            <Tile label={tr('Websites')} value={String(r.sites.length)} />
+          </div>
+          <Card className="p-5">
+            <h2 className="mb-3 text-sm font-semibold">{period === 'year' ? tr('Blocked requests per month') : tr('Blocked requests per day')}</h2>
+            <LineChart title={tr('Blocked')} series={[{ name: tr('Blocked'), color: 'var(--kp-series-1)' }]} points={r.series.map((b) => ({ t: b.t, v: [b.blocked] }))} yFormat={(v) => Math.round(v).toLocaleString()} xFormat={fmt} height={180} />
+          </Card>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <Card>
+              <CardHeader title={tr('Websites')} />
+              <Ranked items={r.sites.map((x) => ({ key: x.site, count: x.blocked }))} label={(c) => c.key} />
+            </Card>
+            <Card>
+              <CardHeader title={tr('Rules')} />
+              <Ranked items={r.rules.slice(0, 10)} label={(c) => tt(ruleLabels[c.key] ?? c.key)} />
+            </Card>
+            <Card>
+              <CardHeader title={tr('Countries')} />
+              <Ranked items={r.countries.slice(0, 10)} label={(c) => `${flag(c.key)} ${countryName(c.key)}`} />
+            </Card>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function Waf() {
   const tr = useT()
   const { panelName } = useBranding()
@@ -716,6 +817,7 @@ export default function Waf() {
     { value: 'sites', label: tr('Websites') },
     { value: 'lists', label: tr('Block & allow') },
     { value: 'region', label: tr('Region') },
+    { value: 'report', label: tr('Reports') },
   ]
   const asked = params.get('tab') as Tab | null
   const tab = tabs.some((t) => t.value === asked) ? (asked as Tab) : 'overview'
@@ -768,6 +870,7 @@ export default function Waf() {
           {tab === 'sites' && <Sites data={data.data} jobs={jobs} />}
           {tab === 'lists' && <Lists key={JSON.stringify([data.data.blacklist, data.data.whitelist, data.data.auto_ban])} data={data.data} jobs={jobs} />}
           {tab === 'region' && <Region key={data.data.countries.join()} data={data.data} jobs={jobs} />}
+          {tab === 'report' && <Reports />}
         </div>
       )}
     </>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { ExternalLink, FolderOpen, Hammer, Lock, Play, RefreshCw, RotateCw, Square, SquareTerminal, Trash2 } from 'lucide-react'
+import { Copy, ExternalLink, FolderOpen, Hammer, Lock, Play, RefreshCw, RotateCw, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import { LineChart } from '../components/charts'
 import { Ranked, StatTile, type Count } from '../components/stats'
 import { api, errorMessage } from '../lib/api'
@@ -18,9 +18,11 @@ import { Alert, Badge, Breadcrumbs, Button, Card, CardHeader, Checkbox, CopyFiel
 import { SiteStatus, SSLBadge, siteTypeLabel } from './Websites'
 import { tt, useT } from '../lib/i18n'
 import { TerminalModal } from '../components/terminalview'
-import { ConfigEditor, ErrorPagesTab } from '../components/sitenginx'
+import { ConfigEditor, ErrorPagesTab, SnippetEditor } from '../components/sitenginx'
 import { ExtrasTab } from '../components/siteextras'
 import { GitTab } from '../components/gitdeploy'
+import { DiskCard } from '../components/sitedisk'
+import { CloneSiteModal } from '../components/siteclone'
 
 type Tab = 'settings' | 'monitoring' | 'app' | 'web' | 'ssl' | 'extras' | 'git' | 'errors' | 'nginx' | 'logs' | 'activity' | 'danger'
 
@@ -573,7 +575,7 @@ const ranges = [
 ]
 
 /** Requests, bandwidth and errors from the website's Nginx access log. */
-function MonitoringTab({ site }: { site: Site }) {
+function MonitoringTab({ site, onSaved }: { site: Site; onSaved: () => void }) {
   const tr = useT()
   const [hours, setHours] = useState('24')
   const res = useApi<SiteStats>(`/sites/${site.id}/stats?hours=${hours}`)
@@ -585,6 +587,7 @@ function MonitoringTab({ site }: { site: Site }) {
   const classLabel: Record<string, string> = { '2xx': '2xx · Success', '3xx': '3xx · Redirect', '4xx': '4xx · Client error', '5xx': '5xx · Server error' }
   return (
     <>
+      <DiskCard site={site} onSaved={onSaved} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Segmented label={tr('Time range')} value={hours} onChange={setHours} options={ranges} />
         <div className="flex items-center gap-3 text-xs text-muted">
@@ -662,6 +665,7 @@ export default function SiteDetail() {
     setJobId(j.id)
   }
   const [term, setTerm] = useState(false)
+  const [cloning, setCloning] = useState(false)
   useDocumentTitle(site.data?.domain ?? t('Website'), panelName)
   const reload = site.reload
   // A finished delete is handled by DeleteSiteModal, which leaves this page.
@@ -723,6 +727,17 @@ export default function SiteDetail() {
               <SquareTerminal className="size-4" aria-hidden /> {t('Terminal')}
             </button>
           )}
+          {can('sites.create') && (s.type === 'php' || s.type === 'static') && (
+            <button
+              type="button"
+              onClick={() => setCloning(true)}
+              disabled={s.status === 'pending'}
+              title={t('Copy this website to another domain (staging)')}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2 disabled:opacity-50"
+            >
+              <Copy className="size-4" aria-hidden /> {t('Copy')}
+            </button>
+          )}
           <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2">
             {t('Visit')} <ExternalLink className="size-4" aria-hidden />
           </a>
@@ -746,7 +761,7 @@ export default function SiteDetail() {
         </div>
       )}
       {tab === 'settings' && <SettingsTab site={s} server={server.data ?? undefined} jobs={jobs} onJob={onJob} />}
-      {tab === 'monitoring' && <MonitoringTab site={s} />}
+      {tab === 'monitoring' && <MonitoringTab site={s} onSaved={site.reload} />}
       {tab === 'app' && (s.type === 'compose' ? <ComposeTab site={s} jobs={jobs} onJob={onJob} /> : <AppTab site={s} jobs={jobs} onJob={onJob} />)}
       {tab === 'web' && (
         <AppTab key={s.web_server} site={s} jobs={jobs} onJob={onJob} web>
@@ -757,7 +772,12 @@ export default function SiteDetail() {
       {tab === 'extras' && <ExtrasTab site={s} jobs={jobs} onJob={onJob} canEdit={can('sites.manage')} />}
       {tab === 'git' && <GitTab site={s} jobs={jobs} onJob={onJob} canEdit={can('sites.manage')} />}
       {tab === 'errors' && <ErrorPagesTab site={s} jobs={jobs} onJob={onJob} canEdit={can('sites.manage')} />}
-      {tab === 'nginx' && <ConfigEditor site={s} jobs={jobs} onJob={onJob} />}
+      {tab === 'nginx' && (
+        <div className="space-y-6">
+          <SnippetEditor site={s} jobs={jobs} onJob={onJob} />
+          <ConfigEditor site={s} jobs={jobs} onJob={onJob} />
+        </div>
+      )}
       {tab === 'logs' && <LogsTab site={s} />}
       {tab === 'activity' && (
         <Card>
@@ -766,6 +786,7 @@ export default function SiteDetail() {
       )}
       {tab === 'danger' && <DangerTab site={s} />}
       <JobProgress jobId={jobId} onClose={() => setJobId(null)} />
+      {cloning && <CloneSiteModal site={s} onClose={() => setCloning(false)} />}
       {term && <TerminalModal query={new URLSearchParams({ site: s.id, as: 'site' }).toString()} folder={`/www/wwwroot/${s.domain}`} asRoot={false} onClose={() => setTerm(false)} />}
     </>
   )

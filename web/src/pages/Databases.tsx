@@ -36,6 +36,7 @@ interface DbTools {
   pg_login: boolean
   phpmyadmin: ToolState
   pgadmin: ToolState
+  webmail?: ToolState
 }
 const toolName: Record<ToolId, string> = { phpmyadmin: 'phpMyAdmin', pgadmin: 'pgAdmin' }
 const toolFor = (engine: string): ToolId => (engine === 'postgresql' ? 'pgadmin' : 'phpmyadmin')
@@ -275,6 +276,19 @@ export default function Databases() {
     else if (!t[id].installed) navigate(`/apps?install=${id}`)
     else setSetup(true)
   }
+  // phpMyAdmin opens signed in as the database's own user (one-time link from the panel).
+  const signOn = async (d: Database) => {
+    const win = window.open('about:blank', '_blank') // opened on the click, or popup blockers stop it
+    try {
+      const r = await api.post<{ port: number; path: string }>(`/databases/${d.id}/phpmyadmin`)
+      if (!win) return toast('info', tr('Allow pop-ups for the panel to open phpMyAdmin.'))
+      win.opener = null
+      win.location.href = `https://${location.hostname}:${r.port}${r.path}`
+    } catch (e) {
+      win?.close()
+      toast('danger', errorMessage(e))
+    }
+  }
   const toolButtons = (['phpmyadmin', 'pgadmin'] as ToolId[]).filter((id) => can('sites.manage') && engines[id === 'pgadmin' ? 'postgresql' : 'mysql'])
 
   return (
@@ -360,7 +374,15 @@ export default function Databases() {
                     <td>
                       <div className="flex justify-end gap-2">
                         {tools.data?.[toolFor(d.engine)].ready && (
-                          <Button size="sm" variant="ghost" icon={<ExternalLink className="size-3.5" />} onClick={() => openTool(toolFor(d.engine))} aria-label={tr('Open {name} in {v1}', { name: d.name, v1: toolName[toolFor(d.engine)] })}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<ExternalLink className="size-3.5" />}
+                            disabled={d.status !== 'active'}
+                            title={d.engine === 'mysql' && d.has_password ? tr('Signed in as {user}', { user: d.username }) : undefined}
+                            onClick={() => (d.engine === 'mysql' && d.has_password ? signOn(d) : openTool(toolFor(d.engine)))}
+                            aria-label={tr('Open {name} in {v1}', { name: d.name, v1: toolName[toolFor(d.engine)] })}
+                          >
                             {toolName[toolFor(d.engine)]}
                           </Button>
                         )}

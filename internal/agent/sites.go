@@ -401,7 +401,43 @@ func (e *Executor) applyVhost(ctx context.Context, s spec.Site, p SitePaths, wit
 		return err
 	}
 	conf := SiteVhost(s, p, withSSL)
-	return e.withRollback(ctx, vhostPath(s.Domain), []byte(conf), vhostMode(s), []string{"nginx", "-t"}, []string{"systemctl", "reload", "nginx"})
+	undo, err := e.writeSnippet(s)
+	if err != nil {
+		return err
+	}
+	if err := e.withRollback(ctx, vhostPath(s.Domain), []byte(conf), vhostMode(s), []string{"nginx", "-t"}, []string{"systemctl", "reload", "nginx"}); err != nil {
+		undo()
+		if s.NginxSnippet != "" && s.NginxConf == "" {
+			return fmt.Errorf("%w: check the nginx snippet", err)
+		}
+		return err
+	}
+	return nil
+}
+
+// writeSnippet writes (or removes) the website's nginx snippet before its server blocks are
+// tested; undo puts the previous one back when the test fails.
+func (e *Executor) writeSnippet(s spec.Site) (undo func(), err error) {
+	path := snippetPath(s.Domain)
+	prev, prevErr := os.ReadFile(path)
+	undo = func() {
+		if e.DryRun {
+			return
+		}
+		if prevErr == nil {
+			_ = os.WriteFile(path, prev, 0o640)
+		} else {
+			_ = os.Remove(path)
+		}
+	}
+	if s.NginxSnippet == "" {
+		if prevErr == nil {
+			err = e.removeFile(path)
+		}
+		return undo, err
+	}
+	body := managedHeader + "# Snippet of " + s.Domain + ", included by its server blocks.\n" + strings.TrimRight(s.NginxSnippet, "\n") + "\n"
+	return undo, e.writeFile(path, []byte(body), 0o640)
 }
 
 // withRollback writes a config file, validates it and applies it; on failure the previous
@@ -570,6 +606,7 @@ func (e *Executor) SiteDelete(ctx context.Context, d spec.SiteDelete) error {
 	if err := e.removeFile(vhostPath(s.Domain)); err != nil {
 		return err
 	}
+	_ = e.removeFile(snippetPath(s.Domain)) // after the server blocks that include it
 	_ = e.cmd(ctx, "systemctl", "reload", "nginx")
 	e.removeWeb(ctx, s.Domain)
 	pools, _ := filepath.Glob("/etc/php/*/fpm/pool.d/kp-" + s.Domain + ".conf")

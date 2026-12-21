@@ -88,6 +88,63 @@ export function ConfigEditor({ site, jobs, onJob, web = false }: { site: Site; j
   )
 }
 
+/** Nginx directives added to the generated server blocks, kept in their own included file. */
+export function SnippetEditor({ site, jobs, onJob }: { site: Site; jobs: OpenJobs; onJob: (j: Job) => void }) {
+  const t = useT()
+  const toast = useToast()
+  const url = `/sites/${site.id}/nginx-snippet`
+  const res = useApi<{ snippet: string; custom: boolean; path: string }>(url)
+  const [text, setText] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const applying = jobs.running('site.apply')
+  const reload = res.reload
+  useEffect(() => {
+    if (site.status !== 'pending') reload()
+  }, [site.status, reload])
+  useSavedForm(res.data, (d) => setText(d.snippet))
+
+  if (res.loading && !res.data) return <Loading />
+  if (!res.data) return <Alert>{res.error ?? t('Could not load these settings')}</Alert>
+  const value = text ?? ''
+  const dirty = value.trim() !== res.data.snippet
+  const save = async () => {
+    setBusy(true)
+    try {
+      const r = await api.put<{ job: Job }>(url, { snippet: value })
+      onJob(r.job)
+      toast('info', t('Testing the config with nginx -t…'))
+    } catch (e) {
+      toast('danger', errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card>
+      <CardHeader
+        title={t('Nginx snippet')}
+        description={t('Directives added to the generated config of this website, such as headers, caching or extra locations. The panel keeps writing the rest, so later changes in Settings and SSL still apply.')}
+        actions={
+          <Button icon={<Save className="size-4" />} loading={busy || applying} disabled={!dirty || site.status === 'pending'} onClick={save}>
+            {t('Save & test')}
+          </Button>
+        }
+      />
+      <div className="space-y-3 p-5">
+        {res.data.custom ? (
+          <Alert tone="warn">{t('This website uses your own config below, which does not include the snippet. Switch back to the generated config to use it.')}</Alert>
+        ) : (
+          <Alert tone="info">
+            {t('Included in each server block (HTTP and HTTPS) from {path}. It is tested with nginx -t; if the test fails, the previous snippet stays. Do not add a "location /": the generated config has one.', { path: res.data.path })}
+          </Alert>
+        )}
+        <CodeArea language="nginx" value={value} onChange={setText} onSave={() => dirty && !busy && !applying && site.status !== 'pending' && save()} className="h-64 min-h-48" aria-label={t('Nginx snippet')} />
+        <p className="text-xs text-subtle">{t('Example: add_header X-Frame-Options "SAMEORIGIN" always;  or  location /downloads/ { autoindex on; }')}</p>
+      </div>
+    </Card>
+  )
+}
+
 interface ErrorPagesData {
   mode: 'panel' | 'custom' | 'off'
   pages: Record<string, string>

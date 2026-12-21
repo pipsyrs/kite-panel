@@ -1966,6 +1966,46 @@
       ]
     },
     {
+      "id": "roundcube",
+      "name": "Roundcube Webmail",
+      "category": "tools",
+      "description": "Webmail for the mail server's mailboxes, opened from Mail. Requires Nginx, PHP and the Mail Server.",
+      "homepage": "https://roundcube.net",
+      "source": "github.com/roundcube/roundcubemail releases (SHA-256 verified)",
+      "versions": [
+        "latest"
+      ],
+      "requires": [
+        "nginx",
+        "php",
+        "mailserver"
+      ],
+      "detect": {
+        "path": "/opt/kitepanel/apps/roundcube/index.php"
+      },
+      "install": [
+        {
+          "op": "roundcube",
+          "action": "install"
+        }
+      ],
+      "update": [
+        {
+          "op": "roundcube",
+          "action": "update"
+        }
+      ],
+      "remove": [
+        {
+          "op": "roundcube",
+          "action": "remove"
+        }
+      ],
+      "data": [
+        "/var/lib/kitepanel-tools/roundcube"
+      ]
+    },
+    {
       "id": "ufw",
       "name": "UFW Firewall",
       "category": "security",

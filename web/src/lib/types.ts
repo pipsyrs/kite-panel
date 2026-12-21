@@ -208,6 +208,10 @@ export interface Site {
   web_server: WebServerID
   web_port?: number
   web_custom?: boolean
+  /** Nginx directives are added to its generated server blocks. */
+  nginx_snippet?: boolean
+  /** Disk quota in MB; 0 = none. Exceeding it raises an alert. */
+  disk_quota_mb?: number
   created_at: number
 }
 
@@ -320,7 +324,25 @@ export interface AlertRules {
   login_failed: number
   waf_spike: number
   update: boolean
+  quota: boolean
   repeat: number
+}
+
+/** Disk usage of one website: files, logs/data and its databases (bytes). */
+export interface SiteDisk {
+  files: number
+  data: number
+  databases: number
+  total: number
+  quota_mb: number
+  /** Unix time of the count; 0 = not counted yet. */
+  at: number
+}
+
+export interface DiskUsage {
+  sites: Record<string, SiteDisk>
+  counting: boolean
+  disk_total: number
 }
 
 export interface ProcInfo {

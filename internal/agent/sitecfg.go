@@ -104,6 +104,9 @@ func siteBody(b *strings.Builder, s spec.Site, p SitePaths, acme string) {
 	// WAF rules, if enabled for this site ([f] makes a missing file a no-op glob).
 	fmt.Fprintf(b, "    include %s/sites/%s.con[f];\n", wafDir, s.Domain)
 	fmt.Fprintf(b, "    client_max_body_size %dm;\n", s.UploadMB)
+	if s.NginxSnippet != "" {
+		fmt.Fprintf(b, "    include %s;\n", snippetPath(s.Domain))
+	}
 	b.WriteString(acme)
 	pages := errorPages(b, s, p)
 	extrasServer(b, s, p, pages)
@@ -254,6 +257,9 @@ func docRootPath(s spec.Site, p SitePaths) string {
 }
 
 // SiteVhost is the nginx config written for a site: the admin's own, or the generated one.
+// snippetPath is the file of nginx directives an admin added to a website.
+func snippetPath(domain string) string { return spec.SnippetDir + "/" + domain + ".conf" }
+
 func SiteVhost(s spec.Site, p SitePaths, withSSL bool) string {
 	if s.NginxConf != "" {
 		return s.NginxConf

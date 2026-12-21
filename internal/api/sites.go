@@ -171,7 +171,7 @@ func siteSpec(x *store.Site) spec.Site {
 		ProxyURL: x.ProxyURL, SSL: x.SSL, ForceHTTPS: x.ForceHTTPS, Enabled: x.Enabled, UploadMB: x.UploadMB,
 		RuntimeVersion: x.RuntimeVersion, AppPort: x.AppPort, AppCommand: x.AppCommand, AppBuild: x.AppBuild, Env: x.Env, Wildcard: x.Wildcard, User: x.SysUser,
 		ErrorPages: x.ErrorPages, ErrorHTML: x.ErrorHTML, DocRoot: x.DocRoot, NginxConf: x.NginxConf, Flat: x.Flat, DockerAccess: x.DockerAccess, Extras: siteExtras(x),
-		WebServer: x.WebServer, WebPort: x.WebPort, WebConf: x.WebConf}
+		WebServer: x.WebServer, WebPort: x.WebPort, WebConf: x.WebConf, NginxSnippet: x.NginxSnippet}
 }
 
 // App environment variables may hold secrets, so they are encrypted at rest.
@@ -794,6 +794,8 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		_ = s.store.SettleSite(ctx, siteID, map[bool]string{true: "active", false: "error"}[res.OK])
 	case spec.ActionSiteInstall:
 		s.installDone(ctx, j, siteID, res)
+	case spec.ActionSiteClone, spec.ActionPleskImport:
+		s.cloneDone(ctx, j, siteID, res)
 	case spec.ActionSiteSSL:
 		if m, ok := pendingCerts.LoadAndDelete(j.ID); ok && res.OK {
 			mode := m.(certMode)
