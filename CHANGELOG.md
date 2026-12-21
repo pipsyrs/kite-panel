@@ -9,6 +9,18 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.33.0] - 2026-12-21
+
+### Added
+- **Copy a website (staging).** Website → Copy creates a new website on another domain (e.g. `staging.example.com`) with a copy of the files and, if you like, of its databases with new users and passwords. WordPress and Laravel copies are pointed at the copied databases and the new address (WordPress also inside its database, serialized values included). PHP and static websites; the original is not changed.
+- **Import from Plesk.** Backups → Import from Plesk: upload a backup downloaded from Plesk (one `.tar`, gzip or zstd inside), choose the domains, and each one becomes a website with its files (`httpdocs`, document root kept) and databases (new users and passwords; WordPress and Laravel are pointed at them). Mailboxes, DNS records, cron jobs, FTP accounts, certificates, subdomains and aliases are listed per domain to set up again by hand. Dumps are imported as the new database's own user, so a backup cannot touch other databases. Exporting to Plesk is not included.
+- **Webmail (Roundcube).** Install Roundcube Webmail from the App Store (needs the Mail Server and PHP), then Mail → Publish webmail. It is served next to phpMyAdmin on the database tools' HTTPS port and secret address, and signs in to the mailboxes of this server. Downloaded from the official GitHub release and checked against its SHA-256.
+- **phpMyAdmin single sign-on.** Databases → phpMyAdmin on a MariaDB/MySQL database opens phpMyAdmin already signed in as that database's own user, through a one-time link that works for one minute. The panel asks for your password first (as for showing a password). The login form of phpMyAdmin stays as it was.
+- **Disk usage per website**, with an optional quota. The Websites list shows each website's size; the website's Monitoring tab shows files, logs and data, and linked databases. Going over the quota raises an alert (Monitoring → Alert rules, on by default); nothing is blocked. Counted in the background every 15 minutes.
+- **WAF reports per month or year.** WAF → Reports: requests and blocks per day or month with the top websites, rules, countries and IP addresses, from the permanent history, downloadable as CSV or PDF.
+- **SFTP as off-site backup storage**, besides S3-compatible storage: password or private key, and the server's host key is pinned on the first test so copies never go to another machine.
+- **Nginx snippets per website.** Website → Nginx → Nginx snippet: directives (headers, caching, extra locations) included in the generated config, so later changes in Settings and SSL still apply. Tested with `nginx -t`; a failing snippet is rolled back.
+
 ## [0.32.0] - 2026-12-20
 
 ### Added
