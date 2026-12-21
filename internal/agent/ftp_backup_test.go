@@ -96,6 +96,7 @@ func TestBackupDryRunAndPrune(t *testing.T) {
 		t.Fatalf("list = %+v", list)
 	}
 	// Restore must refuse a file of another target and paths.
+	b.DBPassword, b.DBPort = "Abcdefgh1234!x", 3306
 	for _, f := range []string{"other_20250101-010101.sql.gz", "../x_20250101-010101.sql.gz", "mysql-shop_2025.sql.gz"} {
 		b.File = f
 		if err := e.Restore(context.Background(), b); err == nil {

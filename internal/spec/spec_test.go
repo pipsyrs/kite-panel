@@ -223,8 +223,15 @@ func TestBackupFilesAndFormats(t *testing.T) {
 		}
 	}
 	db := BackupJob{Kind: "database", Engine: "postgresql", DBName: "shop", DBUser: "shop", File: "postgresql-shop_20261210-101010-up.sql"}
+	if db.Validate(true) == nil {
+		t.Error("database restore without its login accepted")
+	}
+	db.DBPassword, db.DBPort = "Abcdefgh1234!x", 5432
 	if err := db.Validate(true); err != nil {
 		t.Errorf("postgres sql: %v", err)
+	}
+	if db.Validate(false) == nil {
+		t.Error("backup with a password accepted")
 	}
 	db.Format = "zip"
 	if db.Validate(true) == nil {

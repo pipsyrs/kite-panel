@@ -507,7 +507,7 @@ func (e *Executor) pleskContent(ctx context.Context, file string, dom spec.Plesk
 			e.Log("NOTE: the backup holds no dump of " + d.From.Name + ": the new database is empty")
 		}
 		for _, dump := range dumps {
-			if err := e.pleskImportDump(ctx, file, dump.Path, d, c.Site.User); err != nil {
+			if err := e.pleskImportDump(ctx, file, dump.Path, d); err != nil {
 				return err
 			}
 		}
@@ -693,9 +693,8 @@ func filterTar(r io.Reader, w io.Writer, strip string) (int, error) {
 	return n, tw.Close()
 }
 
-// pleskImportDump loads a dump into the new database as that database's own user, from a
-// process running as the website's user: whatever the dump holds reaches no other database.
-func (e *Executor) pleskImportDump(ctx context.Context, file, entry string, d spec.CloneDB, siteUser string) error {
+// pleskImportDump loads a dump into the new database as that database's own login.
+func (e *Executor) pleskImportDump(ctx context.Context, file, entry string, d spec.CloneDB) error {
 	e.Log("import " + entry + " into " + d.To.Name)
 	raw, c, err := openEntry(file, entry)
 	if err != nil {
@@ -722,38 +721,12 @@ func (e *Executor) pleskImportDump(ctx context.Context, file, entry string, d sp
 			}
 		}
 	}
-	cred, err := userCred(siteUser)
-	if err != nil {
-		return err
-	}
 	pbr := bufio.NewReaderSize(in, 1<<16)
-	head, _ := pbr.Peek(5)
-	var name string
-	var args, env []string
-	switch {
-	case d.To.Engine == "mysql":
-		name = mysqlCLI()
-		args = []string{"--protocol=socket", "-u" + d.To.User, "--binary-mode", "--default-character-set=utf8mb4", d.To.Name}
-		env = append(slices.Clone(cloneEnv), "MYSQL_PWD="+d.To.Password)
-	case bytes.Equal(head, []byte("PGDMP")):
-		name = "pg_restore"
-		args = []string{"--no-owner", "--no-privileges", "--single-transaction", "-h", "127.0.0.1", "-p", strconv.Itoa(d.Port), "-U", d.To.User, "-d", d.To.Name}
-		env = append(slices.Clone(cloneEnv), "PGPASSWORD="+d.To.Password)
-	default:
-		name = "psql"
-		args = []string{"-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-h", "127.0.0.1", "-p", strconv.Itoa(d.Port), "-U", d.To.User, "-d", d.To.Name}
-		env = append(slices.Clone(cloneEnv), "PGPASSWORD="+d.To.Password)
+	name := ".sql"
+	if head, _ := pbr.Peek(5); bytes.Equal(head, []byte("PGDMP")) {
+		name = ".dump"
 	}
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		return err
-	}
-	go func() {
-		_, _ = io.Copy(pw, skipSandboxLine(pbr))
-		pw.Close()
-	}()
-	ierr := e.cmdInputAs(ctx, env, cred, pr, name, args...)
-	pr.Close()
+	ierr := e.importOwned(ctx, loginFor(d.To, d.Port), pbr, entry+name)
 	werr := wait()
 	if ierr != nil {
 		return fmt.Errorf("could not import into %s (see log)", d.To.Name)

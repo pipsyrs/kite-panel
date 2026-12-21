@@ -48,8 +48,11 @@ type BackupJob struct {
 	Engine string `json:"engine,omitempty"`
 	DBName string `json:"db_name,omitempty"`
 	DBUser string `json:"db_user,omitempty"`
-	Keep   int    `json:"keep,omitempty"` // prune to the newest N backups; 0 keeps all
-	File   string `json:"file,omitempty"` // restore only
+	// Restores of a database run as its own login: its password and port (restore only).
+	DBPassword string `json:"db_password,omitempty"`
+	DBPort     int    `json:"db_port,omitempty"`
+	Keep       int    `json:"keep,omitempty"` // prune to the newest N backups; 0 keeps all
+	File       string `json:"file,omitempty"` // restore only
 	// Format of a website backup: tar.gz (default) or zip.
 	Format string `json:"format,omitempty"`
 	// Into is where a website archive is restored: "" (the whole website folder, as backed
@@ -100,6 +103,12 @@ func (b BackupJob) Validate(restore bool) error {
 		if err := ValidDocRoot(b.DocRoot); err != nil {
 			return err
 		}
+	}
+	if b.Kind == "database" && restore && (!ValidDBPassword(b.DBPassword) || b.DBPort < 1 || b.DBPort > 65535) {
+		return errors.New("the database's login is needed to restore it")
+	}
+	if !restore && (b.DBPassword != "" || b.DBPort != 0) {
+		return errors.New("invalid backup")
 	}
 	if restore {
 		if !ValidBackupFile(b.File) {

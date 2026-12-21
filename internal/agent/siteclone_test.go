@@ -1,31 +1,14 @@
 package agent
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"os/exec"
 	"strings"
 	"testing"
-	"testing/iotest"
 
 	"github.com/kitepanel/kitepanel/internal/spec"
 )
-
-func TestReplaceReaderAcrossReads(t *testing.T) {
-	old, repl := "DEFINER=`kp_a`@", "DEFINER=`kp_bbbb`@"
-	src := strings.Repeat("x", 70000) + old + "middle" + old + strings.Repeat("y", 65530) + old
-	for name, r := range map[string]io.Reader{"whole": strings.NewReader(src), "one byte": iotest.OneByteReader(strings.NewReader(src))} {
-		got, err := io.ReadAll(newReplaceReader(r, []byte(old), []byte(repl)))
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		if want := strings.ReplaceAll(src, old, repl); string(got) != want {
-			t.Fatalf("%s: %d bytes, want %d; replaced %d", name, len(got), len(want), bytes.Count(got, []byte(repl)))
-		}
-	}
-}
 
 func TestRewriteWPConfig(t *testing.T) {
 	cfg := `<?php

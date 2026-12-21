@@ -102,14 +102,15 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 	type target struct {
 		ID    string `json:"id"`
 		Label string `json:"label"`
+		Login *bool  `json:"login,omitempty"` // databases: the panel holds the password restores need
 	}
 	st, dt := []target{}, []target{}
 	for _, x := range sites {
-		st = append(st, target{x.ID, x.Domain})
+		st = append(st, target{ID: x.ID, Label: x.Domain})
 	}
 	for _, d := range dbs {
 		if d.Status == "active" {
-			dt = append(dt, target{d.ID, d.Name + " (" + map[string]string{"mysql": "MySQL", "postgresql": "PostgreSQL"}[d.Engine] + ")"})
+			dt = append(dt, target{ID: d.ID, Label: d.Name + " (" + map[string]string{"mysql": "MySQL", "postgresql": "PostgreSQL"}[d.Engine] + ")", Login: &d.HasPassword})
 		}
 	}
 	writeJSON(w, 200, map[string]any{"backups": out, "schedules": scheds, "sites": st, "databases": dt, "agent": agentOK, "root": spec.BackupRoot})
@@ -258,6 +259,18 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.File = in.File
+	if in.Kind == "database" {
+		// Restores run as the database's own login, so a dump reaches no other database.
+		code, err := s.fillDBLogin(r.Context(), &b, in.TargetID)
+		if err != nil {
+			if code == 500 {
+				internalErr(w, r, err)
+			} else {
+				writeErr(w, code, err.Error())
+			}
+			return
+		}
+	}
 	if in.Kind == "site" && in.Into == "docroot" {
 		x, _ := s.store.SiteByID(r.Context(), in.TargetID)
 		b.Into, b.DocRoot = "docroot", spec.DefaultDocRoot
@@ -579,4 +592,25 @@ func (s *Server) backupDone(ctx context.Context, j *store.Job, res protocol.JobR
 	if j.Action == spec.ActionFullRestore {
 		s.fullRestoreDone(ctx, res.Data)
 	}
+}
+
+// fillDBLogin adds the database's password (kept sealed by the panel) and port to a restore.
+func (s *Server) fillDBLogin(ctx context.Context, b *spec.BackupJob, id string) (int, error) {
+	sealed, err := s.store.DatabasePassword(ctx, id)
+	if err != nil {
+		return 500, err
+	}
+	if sealed == "" {
+		return 409, errors.New("the panel does not hold this database's password: reset it (Databases → Password), then restore")
+	}
+	pw, err := s.sealer.Open(sealed)
+	if err != nil {
+		return 500, err
+	}
+	sv, err := s.onlineHost(ctx)
+	if err != nil {
+		return 409, err
+	}
+	b.DBPassword, b.DBPort = pw, dbPort(sv, b.Engine)
+	return 0, nil
 }

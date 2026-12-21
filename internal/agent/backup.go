@@ -417,6 +417,10 @@ func (e *Executor) restoreDatabase(ctx context.Context, b spec.BackupJob, path s
 		return err
 	}
 	defer f.Close()
+	login := loginOf(b)
+	if err := e.checkLogin(ctx, login); err != nil {
+		return err
+	}
 	// Safety copy of the current contents first, as for websites.
 	raw, err := e.Backup(ctx, spec.BackupJob{Kind: "database", Engine: b.Engine, DBName: b.DBName, DBUser: b.DBUser})
 	if err != nil {
@@ -424,8 +428,9 @@ func (e *Executor) restoreDatabase(ctx context.Context, b spec.BackupJob, path s
 	}
 	e.beginStep(stepTarget(b))
 	dump := e.stepFile(f)
+	load := func(ctx context.Context, r io.Reader, name string) error { return e.importOwned(ctx, login, r, name) }
 	if spec.UploadedBackup(path) {
-		return e.importDatabase(ctx, b, dump, path) // may hold only some tables: the others stay
+		return load(ctx, dump, path) // may hold only some tables: the others stay
 	}
 	var made struct {
 		File string `json:"file"`
@@ -433,16 +438,20 @@ func (e *Executor) restoreDatabase(ctx context.Context, b spec.BackupJob, path s
 	if err := json.Unmarshal(raw, &made); err != nil {
 		return err
 	}
-	return e.replaceDatabase(ctx, b, dump, path, filepath.Join(filepath.Dir(path), made.File))
+	return e.replaceDatabase(ctx, b, dump, path, filepath.Join(filepath.Dir(path), made.File), load)
 }
 
+// loadFunc imports a dump into a database.
+type loadFunc func(ctx context.Context, r io.Reader, name string) error
+
 // replaceDatabase imports a backup made by KitePanel into an emptied database, so tables made
-// after it do not stay. When the import fails, the contents saved in prev are put back.
-func (e *Executor) replaceDatabase(ctx context.Context, b spec.BackupJob, r io.Reader, name, prev string) error {
+// after it do not stay. When the import fails, the contents saved in prev (a dump made here a
+// moment ago) are put back as they were.
+func (e *Executor) replaceDatabase(ctx context.Context, b spec.BackupJob, r io.Reader, name, prev string, load loadFunc) error {
 	if err := e.emptyDatabase(ctx, b); err != nil {
 		return err
 	}
-	err := e.importDatabase(ctx, b, r, name)
+	err := load(ctx, r, name)
 	if err == nil {
 		return nil
 	}
@@ -454,7 +463,7 @@ func (e *Executor) replaceDatabase(ctx context.Context, b spec.BackupJob, r io.R
 		return err
 	}
 	defer f.Close()
-	if e.emptyDatabase(cctx, b) != nil || e.importDatabase(cctx, b, f, prev) != nil {
+	if e.emptyDatabase(cctx, b) != nil || e.importSuperuser(cctx, b, f, prev) != nil {
 		return errors.New("the import failed and the previous contents could not be put back; see the log above")
 	}
 	return errors.New("the import failed, so the previous contents were put back; see the log above")
@@ -504,9 +513,10 @@ func skipSandboxLine(r io.Reader) io.Reader {
 	return br
 }
 
-// importDatabase loads a dump; the file name says its type: .sql.gz, .sql or .dump
-// (PostgreSQL custom format).
-func (e *Executor) importDatabase(ctx context.Context, b spec.BackupJob, r io.Reader, name string) error {
+// importSuperuser loads a dump as the database superuser; the file name says its type:
+// .sql.gz, .sql or .dump (PostgreSQL custom format). Only for dumps KitePanel made: full
+// server restores and putting contents back. Everything else goes through importOwned.
+func (e *Executor) importSuperuser(ctx context.Context, b spec.BackupJob, r io.Reader, name string) error {
 	if strings.HasSuffix(name, ".gz") {
 		gz, err := gzip.NewReader(r)
 		if err != nil {

@@ -143,7 +143,7 @@ func TestRestoreSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = json.Unmarshal(raw, &made)
-	b.File = made.File
+	b.File, b.DBPassword, b.DBPort = made.File, "Abcdefgh1234!x", 3306
 	if err := run().Restore(ctx, b); err != nil {
 		t.Fatal(err)
 	}
