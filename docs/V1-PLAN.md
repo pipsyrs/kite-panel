@@ -25,7 +25,7 @@ So the work for 1.0 is mostly stability, security and proof, with only the featu
 ## Must (blocks 1.0)
 
 ### Security
-1. **Database restores run as the database's own user**, not as the superuser. Today an uploaded MariaDB/MySQL dump is imported as `root` (a `USE other_db;` in the file writes into another database), and a plain PostgreSQL `.sql` runs through `psql` as `postgres` (meta-commands such as `\!` and `\c` are processed). Import from Plesk (0.33) already does it the safe way; restores and full restores should follow. Only users allowed to manage backups can trigger it today, but it must not stay.
+1. ✅ *(0.34)* **Database restores run as the database's own user**, not as the superuser. Today an uploaded MariaDB/MySQL dump is imported as `root` (a `USE other_db;` in the file writes into another database), and a plain PostgreSQL `.sql` runs through `psql` as `postgres` (meta-commands such as `\!` and `\c` are processed). Done in 0.34 for restores, uploaded dumps, website copies and Plesk imports. Full server restores keep the superuser: their archive is KitePanel's own and is trusted like the server configs it restores.
 2. **Separate PHP pool for webmail** (`kp-mail`, its own Linux user and sessions folder) so a Roundcube flaw cannot read phpMyAdmin sessions, and the other way round.
 3. **External security audit / pentest** of the panel, agent protocol, installer and update chain; every High/Critical finding fixed before rc.1.
 4. **Supply chain**: reproducible release builds, an SBOM per release, `govulncheck` and `npm audit` in CI that fail the build on known vulnerabilities, pinned GitHub Actions.
