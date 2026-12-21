@@ -49,6 +49,18 @@ func (e *Executor) Do(ctx context.Context, job protocol.Job) (json.RawMessage, e
 			return nil, err
 		}
 		return e.SiteInstall(ctx, i)
+	case spec.ActionSiteClone:
+		var c spec.SiteClone
+		if err := decode(&c); err != nil {
+			return nil, err
+		}
+		return e.SiteClone(ctx, c)
+	case spec.ActionPleskImport:
+		var p spec.PleskImport
+		if err := decode(&p); err != nil {
+			return nil, err
+		}
+		return e.PleskImport(ctx, p)
 	case spec.ActionSiteDelete:
 		var d spec.SiteDelete
 		if err := decode(&d); err != nil {

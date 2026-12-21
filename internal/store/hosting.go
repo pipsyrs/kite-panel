@@ -47,10 +47,13 @@ type Site struct {
 	DockerAccess   bool              `json:"docker_access"` // the site user is in the docker group
 	Extras         string            `json:"-"`             // JSON spec.SiteExtras, served by its own endpoint
 	Git            string            `json:"-"`             // JSON Git deploy settings
+	NginxSnippet   string            `json:"-"`             // directives included in the generated server blocks
+	HasSnippet     bool              `json:"nginx_snippet"`
+	DiskQuotaMB    int               `json:"disk_quota_mb"` // 0 = no quota; exceeding it raises an alert
 	CreatedAt      int64             `json:"created_at"`
 }
 
-const siteCols = `id, domain, aliases, type, preset, php_version, proxy_url, runtime_version, app_port, app_command, app_build, app_env, ssl, force_https, enabled, upload_mb, note, status, ssl_expires_at, created_at, wildcard, ssl_dns, sys_user, error_pages, error_html, doc_root, nginx_conf, flat, docker_access, extras, git, web_server, web_port, web_conf`
+const siteCols = `id, domain, aliases, type, preset, php_version, proxy_url, runtime_version, app_port, app_command, app_build, app_env, ssl, force_https, enabled, upload_mb, note, status, ssl_expires_at, created_at, wildcard, ssl_dns, sys_user, error_pages, error_html, doc_root, nginx_conf, flat, docker_access, extras, git, web_server, web_port, web_conf, nginx_snippet, disk_quota_mb`
 
 func scanSite(row interface{ Scan(...any) error }) (*Site, error) {
 	x := &Site{}
@@ -59,7 +62,7 @@ func scanSite(row interface{ Scan(...any) error }) (*Site, error) {
 	var errHTML string
 	err := row.Scan(&x.ID, &x.Domain, &aliases, &x.Type, &x.Preset, &x.PHPVersion, &x.ProxyURL,
 		&x.RuntimeVersion, &x.AppPort, &x.AppCommand, &x.AppBuild, &x.AppEnvSealed, &x.SSL, &x.ForceHTTPS, &x.Enabled,
-		&x.UploadMB, &x.Note, &x.Status, &exp, &x.CreatedAt, &x.Wildcard, &x.SSLDNS, &x.SysUser, &x.ErrorPages, &errHTML, &x.DocRoot, &x.NginxConf, &x.Flat, &x.DockerAccess, &x.Extras, &x.Git, &x.WebServer, &x.WebPort, &x.WebConf)
+		&x.UploadMB, &x.Note, &x.Status, &exp, &x.CreatedAt, &x.Wildcard, &x.SSLDNS, &x.SysUser, &x.ErrorPages, &errHTML, &x.DocRoot, &x.NginxConf, &x.Flat, &x.DockerAccess, &x.Extras, &x.Git, &x.WebServer, &x.WebPort, &x.WebConf, &x.NginxSnippet, &x.DiskQuotaMB)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -69,7 +72,7 @@ func scanSite(row interface{ Scan(...any) error }) (*Site, error) {
 	if errHTML != "" {
 		_ = json.Unmarshal([]byte(errHTML), &x.ErrorHTML)
 	}
-	x.NginxCustom, x.WebCustom = x.NginxConf != "", x.WebConf != ""
+	x.NginxCustom, x.WebCustom, x.HasSnippet = x.NginxConf != "", x.WebConf != "", x.NginxSnippet != ""
 	if exp.Valid {
 		x.SSLExpiresAt = &exp.Int64
 	}
@@ -203,6 +206,18 @@ func (s *Store) SetSiteErrorPages(ctx context.Context, id, mode string, pages ma
 // SetSiteNginx stores an admin's own nginx config ("" = generated) and marks the site pending.
 func (s *Store) SetSiteNginx(ctx context.Context, id, conf string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE sites SET nginx_conf=?, status='pending' WHERE id=?`, conf, id)
+	return err
+}
+
+// SetSiteSnippet stores the nginx directives added to a website ("" = none) and marks it pending.
+func (s *Store) SetSiteSnippet(ctx context.Context, id, snippet string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE sites SET nginx_snippet=?, status='pending' WHERE id=?`, snippet, id)
+	return err
+}
+
+// SetSiteQuota stores a website's disk quota in MB (0 = none).
+func (s *Store) SetSiteQuota(ctx context.Context, id string, mb int) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE sites SET disk_quota_mb=? WHERE id=?`, mb, id)
 	return err
 }
 

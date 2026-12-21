@@ -125,7 +125,7 @@ export function JobLogModal({ jobId, onClose }: { jobId: string | null; onClose:
 }
 
 // Installs (apps, WordPress, Laravel), updates and Git deploys open the live log; every task reports with a toast when done.
-const logActions = new Set(['app.install', 'app.update', 'agent.update', 'site.git_deploy', 'site.install'])
+const logActions = new Set(['app.install', 'app.update', 'agent.update', 'site.git_deploy', 'site.install', 'site.clone'])
 export const jobFinished = (s: JobStatus) => s === 'success' || s === 'failed' || s === 'stopped'
 const pollEvery = 3000
 

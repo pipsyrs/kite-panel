@@ -59,6 +59,10 @@ func (q uploadReq) validate() error {
 		if q.Name != spec.FullBackupName {
 			return userErr("invalid upload")
 		}
+	case spec.PleskBackupName:
+		if q.Name != spec.PleskBackupName {
+			return userErr("invalid upload")
+		}
 	default:
 		return userErr("invalid backup kind")
 	}
@@ -175,6 +179,14 @@ func detectBackup(p, kind, engine string) (string, error) {
 			}
 		}
 		return "", userErr("this is not a KitePanel full server backup (server_*.tar.gz)")
+	case spec.PleskBackupName:
+		if isPleskBackup(p) {
+			if isGzip {
+				return ".tar.gz", nil
+			}
+			return ".tar", nil
+		}
+		return "", userErr("this is not a Plesk backup: download it from Plesk as one .tar file, without a password")
 	}
 	return "", userErr("invalid backup kind")
 }

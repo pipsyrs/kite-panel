@@ -187,6 +187,10 @@ const (
 
 	ReqProcesses   = "proc.list" // top processes by CPU or memory
 	ReqProcessKill = "proc.kill" // send TERM or KILL to one process
+
+	ReqSiteDisk = "site.disk"   // last disk usage count per website and database (counted in the background)
+	ReqPMASSO   = "dbtools.sso" // one-time phpMyAdmin login for a database user
+	ReqPlesk    = "plesk"       // uploaded Plesk backups: list, scan, delete
 )
 
 type Request struct {

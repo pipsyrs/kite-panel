@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
-import { AtSign, Forward, Globe, KeyRound, Mail as MailIcon, Pencil, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { AtSign, ExternalLink, Forward, Globe, KeyRound, Mail as MailIcon, Pencil, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
+import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle, useTouched } from '../lib/hooks'
 import { jobDone, useLive } from '../lib/live'
@@ -450,12 +451,14 @@ export default function Mail() {
         title={t('Mail')}
         description={header}
         actions={
-          add &&
-          (tab === 'domains' || domains.length > 0) && (
-            <Button icon={<Plus className="size-4" />} onClick={() => setForm(add[0])}>
-              {add[1]}
-            </Button>
-          )
+          <div className="flex flex-wrap gap-2">
+            <WebmailButton />
+            {add && (tab === 'domains' || domains.length > 0) && (
+              <Button icon={<Plus className="size-4" />} onClick={() => setForm(add[0])}>
+                {add[1]}
+              </Button>
+            )}
+          </div>
         }
       />
       {down.length > 0 && (
@@ -717,5 +720,61 @@ export default function Mail() {
       />
       <JobProgress jobId={jobId} onClose={() => setJobId(null)} />
     </>
+  )
+}
+
+interface WebmailState {
+  installed: boolean
+  ready: boolean
+  publishing: boolean
+  port?: number
+  path?: string
+}
+
+/** Opens Roundcube, publishes it next to the database tools, or points to the App Store. */
+function WebmailButton() {
+  const t = useT()
+  const toast = useToast()
+  const { can } = useAuth()
+  const res = useApi<WebmailState>('/mail/webmail')
+  const [busy, setBusy] = useState(false)
+  useLive(res.reload, { on: jobDone('dbtools.', 'app.') })
+  const w = res.data
+  if (!w) return null
+  if (w.ready && w.port && w.path) {
+    const url = `https://${location.hostname}:${w.port}${w.path}`
+    return (
+      <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-surface-2" title={url}>
+        {t('Webmail')} <ExternalLink className="size-3.5 text-subtle" aria-hidden />
+      </a>
+    )
+  }
+  if (!can('apps.manage')) return null
+  if (!w.installed) {
+    return (
+      <Link to="/apps?install=roundcube" className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-surface-2">
+        {t('Add webmail')}
+      </Link>
+    )
+  }
+  return (
+    <Button
+      variant="secondary"
+      loading={busy || w.publishing}
+      onClick={async () => {
+        setBusy(true)
+        try {
+          await api.post('/dbtools', { port: 0 })
+          toast('info', t('Publishing webmail next to the database tools…'))
+          res.reload()
+        } catch (e) {
+          toast('danger', errorMessage(e))
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      {t('Publish webmail')}
+    </Button>
   )
 }

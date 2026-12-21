@@ -1,8 +1,10 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -23,6 +25,7 @@ const dbToolsKey = "dbtools"
 type dbToolsState struct {
 	PhpMyAdmin bool   `json:"phpmyadmin"`
 	PgAdmin    bool   `json:"pgadmin"`
+	Webmail    bool   `json:"webmail,omitempty"`
 	PHP        string `json:"php,omitempty"`
 	Port       int    `json:"port"`
 }
@@ -96,14 +99,15 @@ func (s *Server) getDBTools(w http.ResponseWriter, r *http.Request) {
 	tool := func(id string, active bool) map[string]any {
 		out := map[string]any{"installed": has(id), "ready": has(id) && active && has("nginx")}
 		if out["ready"] == true {
-			out["path"] = "/" + t.Secret + "/" + map[string]string{"phpmyadmin": "phpmyadmin", "pgadmin": "pgadmin4"}[id] + "/"
+			out["path"] = "/" + t.Secret + "/" + map[string]string{"phpmyadmin": "phpmyadmin", "pgadmin": "pgadmin4", "roundcube": "webmail"}[id] + "/"
 		}
 		return out
 	}
-	pma := tool("phpmyadmin", t.Active.PhpMyAdmin && t.Active.PHP != "" && has("php") && slices.ContainsFunc(sv.Apps, func(a store.InstalledApp) bool { return a.ID == "php" && a.Version == t.Active.PHP }))
+	phpOK := t.Active.PHP != "" && has("php") && slices.ContainsFunc(sv.Apps, func(a store.InstalledApp) bool { return a.ID == "php" && a.Version == t.Active.PHP })
+	pma := tool("phpmyadmin", t.Active.PhpMyAdmin && phpOK)
 	writeJSON(w, 200, map[string]any{
-		"port": t.Active.Port, "nginx": has("nginx"), "php": has("php"), "pg_login": t.PgLogin,
-		"phpmyadmin": pma, "pgadmin": tool("pgadmin", t.Active.PgAdmin),
+		"port": t.Active.Port, "nginx": has("nginx"), "php": has("php"), "pg_login": t.PgLogin, "mailserver": has("mailserver"),
+		"phpmyadmin": pma, "pgadmin": tool("pgadmin", t.Active.PgAdmin), "webmail": tool("roundcube", t.Active.Webmail && phpOK),
 	})
 }
 
@@ -129,7 +133,7 @@ func (s *Server) setupDBTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Port == 0 {
-		in.Port = t.Port
+		in.Port = cmp.Or(t.Port, 888) // e.g. the Mail page publishing webmail
 	}
 	if in.Port == s.panelPort() {
 		writeErr(w, 422, "this port is used by the panel")
@@ -139,15 +143,16 @@ func (s *Server) setupDBTools(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "install Nginx from the App Store first")
 		return
 	}
-	job := spec.DBTools{Port: in.Port, PhpMyAdmin: hasApp(sv, "phpmyadmin", ""), PgAdmin: hasApp(sv, "pgadmin", "")}
-	if job.PhpMyAdmin {
+	job := spec.DBTools{Port: in.Port, PhpMyAdmin: hasApp(sv, "phpmyadmin", ""), PgAdmin: hasApp(sv, "pgadmin", ""),
+		Webmail: hasApp(sv, "roundcube", "") && hasApp(sv, "mailserver", "")}
+	if job.PhpMyAdmin || job.Webmail {
 		if job.PHP = newestPHP(sv); job.PHP == "" {
-			writeErr(w, 409, "phpMyAdmin needs PHP: install it from the App Store first")
+			writeErr(w, 409, "phpMyAdmin and webmail need PHP: install it from the App Store first")
 			return
 		}
 	}
-	if !job.PhpMyAdmin && !job.PgAdmin {
-		writeErr(w, 409, "install phpMyAdmin or pgAdmin from the App Store first")
+	if !job.PhpMyAdmin && !job.PgAdmin && !job.Webmail {
+		writeErr(w, 409, "install phpMyAdmin, pgAdmin or Roundcube from the App Store first")
 		return
 	}
 	if job.PgAdmin && !t.PgLogin {
@@ -166,7 +171,7 @@ func (s *Server) setupDBTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.Port = in.Port
-	t.Pending = &dbToolsState{PhpMyAdmin: job.PhpMyAdmin, PgAdmin: job.PgAdmin, PHP: job.PHP, Port: job.Port}
+	t.Pending = &dbToolsState{PhpMyAdmin: job.PhpMyAdmin, PgAdmin: job.PgAdmin, Webmail: job.Webmail, PHP: job.PHP, Port: job.Port}
 	if err := s.saveDBTools(r.Context(), t); err != nil {
 		writeErr(w, 500, "could not save settings")
 		return
@@ -211,9 +216,11 @@ func (s *Server) dbToolsPurged(ctx context.Context, app, version string) {
 		if t.Active.PHP != version {
 			return
 		}
-		t.Active.PhpMyAdmin = false
+		t.Active.PhpMyAdmin, t.Active.Webmail = false, false
 	case "phpmyadmin":
 		t.Active.PhpMyAdmin = false
+	case "roundcube", "mailserver":
+		t.Active.Webmail = false
 	case "pgadmin":
 		t.Active.PgAdmin, t.PgLogin = false, false // its logins are deleted too
 	}
@@ -236,11 +243,11 @@ func (s *Server) resyncDBTools(ctx context.Context) {
 		return
 	}
 	a := t.Active
-	if t.Secret == "" || t.Pending != nil || (!a.PhpMyAdmin && !a.PgAdmin) {
+	if t.Secret == "" || t.Pending != nil || (!a.PhpMyAdmin && !a.PgAdmin && !a.Webmail) {
 		_ = s.store.SetSettings(ctx, map[string]string{dbToolsSyncedKey: s.version})
 		return
 	}
-	job := spec.DBTools{Port: a.Port, Secret: t.Secret, PHP: a.PHP, PhpMyAdmin: a.PhpMyAdmin, PgAdmin: a.PgAdmin}
+	job := spec.DBTools{Port: a.Port, Secret: t.Secret, PHP: a.PHP, PhpMyAdmin: a.PhpMyAdmin, PgAdmin: a.PgAdmin, Webmail: a.Webmail}
 	if job.Validate() != nil {
 		return
 	}
@@ -254,4 +261,67 @@ func (s *Server) resyncDBTools(ctx context.Context) {
 		return
 	}
 	_ = s.store.SetSettings(ctx, map[string]string{dbToolsSyncedKey: s.version})
+}
+
+// pmaSignOn opens phpMyAdmin signed in as a database's own user: the agent keeps the login
+// behind a one-time token that expires within a minute, and the browser gets only the token.
+func (s *Server) pmaSignOn(w http.ResponseWriter, r *http.Request) {
+	rec, ok := s.loadDatabase(w, r)
+	if !ok {
+		return
+	}
+	if rec.Engine != "mysql" || rec.Status != "active" {
+		writeErr(w, 409, "phpMyAdmin opens active MariaDB and MySQL databases only")
+		return
+	}
+	t, err := s.loadDBTools(r.Context())
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	if !t.Active.PhpMyAdmin || t.Secret == "" {
+		writeErr(w, 409, "phpMyAdmin is not published yet: set up web access first")
+		return
+	}
+	sealed, err := s.store.DatabasePassword(r.Context(), rec.ID)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	if sealed == "" {
+		writeErr(w, 409, "the panel does not hold this database's password: reset it first")
+		return
+	}
+	pw, err := s.sealer.Open(sealed)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	raw := make([]byte, 32)
+	_, _ = rand.Read(raw) // never fails (crypto/rand)
+	token := hex.EncodeToString(raw)
+	if _, code, msg := s.agentFS(r.Context(), protocol.ReqPMASSO, map[string]any{"token": token, "user": rec.Username, "password": pw, "db": rec.Name}); code != 0 {
+		writeErr(w, code, msg)
+		return
+	}
+	s.audit(r, "database.phpmyadmin", rec.Engine+" "+rec.Name)
+	writeJSON(w, 200, map[string]any{"port": t.Active.Port, "path": "/" + t.Secret + "/phpmyadmin/kp-sso.php?t=" + token})
+}
+
+// getWebmail tells the Mail page whether Roundcube is installed and where it is published.
+func (s *Server) getWebmail(w http.ResponseWriter, r *http.Request) {
+	t, err := s.loadDBTools(r.Context())
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	sv, _ := s.local(r.Context())
+	has := func(id string) bool { return sv != nil && hasApp(sv, id, "") }
+	ready := has("roundcube") && has("nginx") && has("mailserver") && t.Active.Webmail && t.Secret != "" &&
+		slices.ContainsFunc(sv.Apps, func(a store.InstalledApp) bool { return a.ID == "php" && a.Version == t.Active.PHP })
+	out := map[string]any{"installed": has("roundcube"), "ready": ready, "publishing": t.Pending != nil && t.Pending.Webmail}
+	if ready {
+		out["port"], out["path"] = t.Active.Port, "/"+t.Secret+"/webmail/"
+	}
+	writeJSON(w, 200, out)
 }

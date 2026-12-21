@@ -43,6 +43,7 @@ type alertRules struct {
 	LoginFailed int       `json:"login_failed"` // failed sign-ins within 15 minutes; 0 = off
 	WAFSpike    int       `json:"waf_spike"`    // blocked requests within 5 minutes; 0 = off
 	Update      bool      `json:"update"`       // a panel update is available
+	Quota       bool      `json:"quota"`        // a website uses more disk than its quota
 	Repeat      int       `json:"repeat"`       // remind about firing alerts every N minutes; 0 = once
 }
 
@@ -52,7 +53,7 @@ var defaultAlertRules = alertRules{
 	Disk:    threshold{On: true, Value: 90, Minutes: 1},
 	Load:    threshold{On: false, Value: 2, Minutes: 10},
 	Service: true, Agent: true, SSLDays: 14, Uptime: true, Backup: true,
-	LoginNewIP: true, LoginFailed: 20, WAFSpike: 500, Update: true,
+	LoginNewIP: true, LoginFailed: 20, WAFSpike: 500, Update: true, Quota: true,
 }
 
 func (t threshold) valid(maxValue float64) bool {
@@ -79,14 +80,15 @@ func (s *Server) alertRules(ctx context.Context) alertRules {
 
 // monitor holds the alert engine's in-memory state.
 type monitor struct {
-	mu          sync.Mutex
-	since       map[string]time.Time // when a threshold was first crossed
-	lastNotify  map[string]time.Time // throttles events and reminders per key
-	failedLogin []time.Time
-	wafHits     []wafHit
-	offlineAt   time.Time
-	sslChecked  time.Time
-	running     map[string]bool // uptime checks in flight
+	mu           sync.Mutex
+	since        map[string]time.Time // when a threshold was first crossed
+	lastNotify   map[string]time.Time // throttles events and reminders per key
+	failedLogin  []time.Time
+	wafHits      []wafHit
+	offlineAt    time.Time
+	sslChecked   time.Time
+	quotaChecked time.Time
+	running      map[string]bool // uptime checks in flight
 }
 
 type wafHit struct {
@@ -254,6 +256,10 @@ func (s *Server) monitorTick(ctx context.Context) {
 	}
 	s.checkServices(ctx, rules, sv)
 	s.runUptimeChecks(ctx, rules)
+	if time.Since(s.monState().quotaChecked) > 30*time.Minute {
+		s.monState().quotaChecked = time.Now()
+		go s.checkQuotas(context.WithoutCancel(ctx), rules)
+	}
 	if time.Since(s.monState().sslChecked) > 6*time.Hour {
 		s.monState().sslChecked = time.Now()
 		go s.checkCertificates(context.WithoutCancel(ctx), rules)

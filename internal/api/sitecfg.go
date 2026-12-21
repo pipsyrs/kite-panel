@@ -124,6 +124,45 @@ func (s *Server) putNginx(w http.ResponseWriter, r *http.Request) {
 	s.applySite(w, r, x, "site.nginx", detail)
 }
 
+// getSnippet returns the nginx directives added to the website's generated server blocks.
+func (s *Server) getSnippet(w http.ResponseWriter, r *http.Request) {
+	if x, ok := s.loadSite(w, r); ok {
+		writeJSON(w, 200, map[string]any{"snippet": x.NginxSnippet, "custom": x.NginxConf != "", "path": spec.SnippetDir + "/" + x.Domain + ".conf"})
+	}
+}
+
+// putSnippet saves them ("" removes them). The agent tests the result with nginx -t and keeps
+// the previous snippet if the test fails.
+func (s *Server) putSnippet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Snippet string `json:"snippet"`
+	}
+	if !readJSONLimit(w, r, &in, 128<<10) {
+		return
+	}
+	x, ok := s.loadSiteForChange(w, r)
+	if !ok {
+		return
+	}
+	snippet := strings.TrimSpace(strings.ReplaceAll(in.Snippet, "\r\n", "\n"))
+	if err := spec.ValidNginxSnippet(snippet); err != nil {
+		writeErr(w, 422, err.Error())
+		return
+	}
+	x.NginxSnippet = snippet
+	sp := siteSpec(x)
+	sp.Normalize()
+	if err := sp.Validate(); err != nil {
+		writeErr(w, 422, err.Error())
+		return
+	}
+	if err := s.store.SetSiteSnippet(r.Context(), x.ID, snippet); err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	s.applySite(w, r, x, "site.nginx_snippet", map[bool]string{true: "saved", false: "removed"}[snippet != ""])
+}
+
 // applySite queues a site.apply job for a stored change and answers with it.
 func (s *Server) applySite(w http.ResponseWriter, r *http.Request, x *store.Site, action, detail string) {
 	job, err := s.queueJob(r.Context(), actorID(r), &x.ID, spec.ActionSiteApply, "Update website "+x.Domain, "", siteSpec(x))

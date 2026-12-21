@@ -55,6 +55,7 @@ type DBTools struct {
 	PHP        string `json:"php,omitempty"` // PHP version that runs phpMyAdmin
 	PhpMyAdmin bool   `json:"phpmyadmin"`
 	PgAdmin    bool   `json:"pgadmin"`
+	Webmail    bool   `json:"webmail,omitempty"`  // Roundcube, in phpMyAdmin's PHP pool
 	PgEmail    string `json:"pg_email,omitempty"` // first pgAdmin login (only on first setup)
 	PgPassword string `json:"pg_password,omitempty"`
 }
@@ -71,10 +72,10 @@ func (t DBTools) Validate() error {
 		return errors.New("choose a free port other than 22, 80 and 443")
 	case !toolSecretRe.MatchString(t.Secret):
 		return errors.New("invalid secret path")
-	case !t.PhpMyAdmin && !t.PgAdmin:
+	case !t.PhpMyAdmin && !t.PgAdmin && !t.Webmail:
 		return errors.New("nothing to publish")
-	case t.PhpMyAdmin && !phpVersionRe.MatchString(t.PHP):
-		return errors.New("phpMyAdmin needs a PHP version")
+	case (t.PhpMyAdmin || t.Webmail) && !phpVersionRe.MatchString(t.PHP):
+		return errors.New("phpMyAdmin and webmail need a PHP version")
 	case t.PgEmail != "" && !emailRe.MatchString(t.PgEmail):
 		return errors.New("invalid email address")
 	case t.PgEmail != "" && (len(t.PgPassword) < 8 || len(t.PgPassword) > 128 || strings.ContainsFunc(t.PgPassword, unicode.IsControl)):

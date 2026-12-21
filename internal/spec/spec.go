@@ -112,6 +112,8 @@ type Site struct {
 	DocRoot string `json:"doc_root,omitempty"`
 	// NginxConf replaces the generated nginx config when set (edited by an admin).
 	NginxConf string `json:"nginx_conf,omitempty"`
+	// NginxSnippet is included in each generated server block (not with NginxConf).
+	NginxSnippet string `json:"nginx_snippet,omitempty"`
 	// WebServer answers behind nginx (nginx: none) on 127.0.0.1:WebPort; WebConf replaces its
 	// generated config when set.
 	WebServer string `json:"web_server,omitempty"`
@@ -254,6 +256,9 @@ func (s *Site) Validate() error {
 	}
 	if len(s.NginxConf) > MaxNginxConf || !utf8.ValidString(s.NginxConf) || strings.ContainsRune(s.NginxConf, 0) {
 		return errors.New("the nginx config must be UTF-8 text of at most 64 KB")
+	}
+	if err := ValidNginxSnippet(s.NginxSnippet); err != nil {
+		return err
 	}
 	if err := s.validateWeb(); err != nil {
 		return err

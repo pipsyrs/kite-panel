@@ -88,6 +88,9 @@ func RenderToolsVhost(t spec.DBTools) string {
     }
 `, t.Secret, pmaDir, pmaSock)
 	}
+	if t.Webmail {
+		b.WriteString(webmailVhost(t))
+	}
 	if t.PgAdmin {
 		fmt.Fprintf(&b, `
     location ^~ /%[1]s/pgadmin4/ {
@@ -119,7 +122,7 @@ pm = ondemand
 pm.max_children = 5
 pm.process_idle_timeout = 30s
 chdir = /
-php_admin_value[open_basedir] = %[4]s/:%[5]s/
+php_admin_value[open_basedir] = %[4]s/:%[5]s/:%[6]s/:%[7]s/
 php_admin_value[upload_tmp_dir] = %[5]s/tmp
 php_admin_value[sys_temp_dir] = %[5]s/tmp
 php_admin_value[session.save_path] = %[5]s/sessions
@@ -127,7 +130,7 @@ php_admin_value[upload_max_filesize] = 512M
 php_admin_value[post_max_size] = 512M
 php_admin_value[max_execution_time] = 600
 php_admin_flag[expose_php] = off
-`, toolsUser, pmaSock, nginxUser, pmaDir, pmaData)
+`, toolsUser, pmaSock, nginxUser, pmaDir, pmaData, rcDir, rcData)
 }
 
 func renderPMAConfig() (string, error) {
@@ -253,7 +256,7 @@ func (e *Executor) DBToolsSync(ctx context.Context, t spec.DBTools) error {
 		if t.PhpMyAdmin && !fileExists(pmaDir+"/index.php") {
 			return errors.New("phpMyAdmin is not installed")
 		}
-		if t.PhpMyAdmin && !fileExists("/usr/sbin/php-fpm"+t.PHP) {
+		if (t.PhpMyAdmin || t.Webmail) && !fileExists("/usr/sbin/php-fpm"+t.PHP) {
 			return fmt.Errorf("PHP %s is not installed", t.PHP)
 		}
 		if t.PgAdmin && !fileExists(pgaVenv+"/bin/gunicorn") {
@@ -265,6 +268,11 @@ func (e *Executor) DBToolsSync(ctx context.Context, t spec.DBTools) error {
 	}
 	if err := e.syncPMA(ctx, t); err != nil {
 		return err
+	}
+	if t.Webmail {
+		if err := e.syncRoundcube(ctx, t.PHP); err != nil {
+			return err
+		}
 	}
 	if t.PgAdmin {
 		if err := e.setupPgAdmin(ctx, t); err != nil {
@@ -283,10 +291,11 @@ func (e *Executor) DBToolsSync(ctx context.Context, t spec.DBTools) error {
 
 func (e *Executor) syncPMA(ctx context.Context, t spec.DBTools) error {
 	// Drop the pool from PHP versions that no longer run phpMyAdmin.
+	pool := t.PhpMyAdmin || t.Webmail // both run in the kp-tools pool
 	old, _ := filepath.Glob("/etc/php/*/fpm/pool.d/kp-tools.conf")
 	for _, f := range old {
 		v := strings.Split(f, "/")[3]
-		if t.PhpMyAdmin && v == t.PHP {
+		if pool && v == t.PHP {
 			continue
 		}
 		e.Log("remove " + f)
@@ -295,7 +304,7 @@ func (e *Executor) syncPMA(ctx context.Context, t spec.DBTools) error {
 			_ = e.cmd(ctx, "systemctl", "reload-or-restart", "php"+v+"-fpm")
 		}
 	}
-	if !t.PhpMyAdmin {
+	if !pool {
 		return nil
 	}
 	if _, err := user.Lookup(toolsUser); err != nil {
@@ -313,6 +322,9 @@ func (e *Executor) syncPMA(ctx context.Context, t spec.DBTools) error {
 		}
 	}
 	cfg := pmaDir + "/config.inc.php"
+	if !t.PhpMyAdmin {
+		return e.applyFPM(ctx, t.PHP, pmaPool(t.PHP), []byte(RenderToolsPool(nginxUser())), "reload-or-restart")
+	}
 	if !fileExists(cfg) {
 		body, err := renderPMAConfig()
 		if err != nil {
@@ -332,6 +344,9 @@ func (e *Executor) syncPMA(ctx context.Context, t spec.DBTools) error {
 				return err
 			}
 		}
+	}
+	if err := e.syncPMASignon(); err != nil {
+		return fmt.Errorf("phpMyAdmin single sign-on: %w", err)
 	}
 	return e.applyFPM(ctx, t.PHP, pmaPool(t.PHP), []byte(RenderToolsPool(nginxUser())), "reload-or-restart")
 }

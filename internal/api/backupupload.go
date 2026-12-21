@@ -58,6 +58,8 @@ func (s *Server) uploadBackup(w http.ResponseWriter, r *http.Request) {
 	switch kind {
 	case "full":
 		p["name"] = spec.FullBackupName
+	case spec.PleskBackupName:
+		p["name"], label = spec.PleskBackupName, "Plesk"
 	case "site", "database":
 		b, _, l, err := s.backupJobFor(r.Context(), kind, q.Get("target_id"))
 		if err != nil {

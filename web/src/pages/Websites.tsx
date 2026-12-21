@@ -8,8 +8,8 @@ import { useApi, useDocumentTitle, usePollWhile } from '../lib/hooks'
 import { useLive } from '../lib/live'
 import { tt, useT } from '../lib/i18n'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
-import { dateTime } from '../lib/format'
-import type { Database, Job, Server, Site } from '../lib/types'
+import { bytes, dateTime } from '../lib/format'
+import type { Database, DiskUsage, Job, Server, Site, SiteDisk } from '../lib/types'
 import { dbEngines, freeDbName, siteDbBase } from '../lib/dbname'
 import { installError, installMissing, isInstallApp, newAdminUser } from '../lib/siteinstall'
 import { Credentials } from '../components/dbcredentials'
@@ -241,6 +241,9 @@ export default function Websites() {
   const traffic = useApi<Record<string, Traffic>>(sites.data?.length ? '/sites/traffic' : null)
   // Traffic follows the access logs; the list catches status, SSL and other admins' changes.
   const updatedAt = useLive(traffic.reload, { enabled: !!sites.data?.length, every: 15_000 })
+  // Counted in the background on the server; a new count is at most a few minutes old.
+  const disk = useApi<DiskUsage>(sites.data?.length ? '/sites/disk' : null)
+  useLive(disk.reload, { enabled: !!sites.data?.length, every: 120_000 })
   useLive(reload, { every: 30_000 })
   useRealtimeEvent(useCallback((e: RtEvent) => e.type === 'job.done' && (e.data as Job).site_id && reload(), [reload]))
   usePollWhile(!!sites.data?.some((s) => s.status === 'pending' || s.status === 'deleting'), reload)
@@ -331,6 +334,7 @@ export default function Websites() {
               { key: 'ssl', header: 'SSL', cell: (s) => <SSLBadge site={s} /> },
               { key: 'status', header: 'Status', cell: (s) => <SiteStatus site={s} /> },
               { key: 'traffic', header: 'Requests · 24h', cell: (s) => <TrafficCell t={traffic.data?.[s.id]} loading={traffic.loading && !traffic.data} /> },
+              { key: 'disk', header: 'Disk', cell: (s) => <DiskCell d={disk.data?.sites[s.id]} loading={disk.loading && !disk.data} /> },
               {
                 key: 'actions',
                 header: 'Actions',
@@ -430,6 +434,26 @@ interface Traffic {
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 
 /** Requests in the last 24 hours: total, 5xx count and an hourly trend line. */
+/** Total disk use, with a bar against the quota when one is set. */
+export function DiskCell({ d, loading }: { d?: SiteDisk; loading: boolean }) {
+  const tr = useT()
+  if (!d || !d.at) return <span className="text-subtle">{loading || d ? '…' : '-'}</span>
+  const quota = d.quota_mb * 1024 * 1024
+  const pct = quota ? Math.min(100, (d.total / quota) * 100) : 0
+  const label = tr('Files {files}, logs and data {data}, databases {dbs}', { files: bytes(d.files), data: bytes(d.data), dbs: bytes(d.databases) }) +
+    (quota ? tr(' · quota {q}', { q: bytes(quota) }) : '')
+  return (
+    <div className="min-w-[5.5rem] leading-tight tabular-nums" title={label}>
+      <div className={cx('font-medium', quota && d.total >= quota ? 'text-danger-text' : 'text-fg')}>{bytes(d.total)}</div>
+      {quota > 0 && (
+        <div className="mt-1 h-1 w-20 overflow-hidden rounded-full bg-surface-2" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label={label}>
+          <div className={cx('h-full rounded-full', pct >= 100 ? 'bg-danger' : pct >= 90 ? 'bg-warn' : 'bg-primary')} style={{ width: `${pct}%` }} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 function TrafficCell({ t, loading }: { t?: Traffic; loading: boolean }) {
   const tr = useT()
   if (!t) return <span className="text-subtle">{loading ? '…' : '-'}</span>
