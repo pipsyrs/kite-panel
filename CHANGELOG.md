@@ -9,6 +9,14 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.34.0] - 2026-12-21
+
+### Security
+- **Database restores run as the database's own user.** Restoring a website's database, or a dump uploaded from another host, now signs in with that database's login from an unprivileged process, instead of as the MariaDB/MySQL `root` or PostgreSQL `postgres` superuser. Whatever the file holds (`USE other_db;`, `GRANT`, `\c`, `\!`) can no longer reach other databases or the server. `DEFINER` clauses become the database's own user, and the statements dumps of replicated MySQL servers start with are left out, so normal dumps still load. The login is checked before anything is changed, and a failed import puts the previous contents back as before. Website copies and imports from Plesk load their dumps the same way. Full server restores still load KitePanel's own dumps as the superuser.
+
+### Changed
+- A database whose password the panel does not hold (created before passwords were saved) must have its password reset in Databases before it can be restored; the restore dialog says so.
+
 ## [0.33.0] - 2026-12-21
 
 ### Added
