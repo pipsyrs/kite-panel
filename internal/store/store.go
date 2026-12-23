@@ -48,6 +48,9 @@ func Open(dataDir string) (*Store, error) {
 
 func (s *Store) Close() error { return s.DB.Close() }
 
+// ErrMigration means the database could not be brought to this version. Nothing was changed.
+var ErrMigration = errors.New("database update failed")
+
 func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.DB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)`); err != nil {
 		return err
@@ -57,18 +60,21 @@ func (s *Store) migrate(ctx context.Context) error {
 		return err
 	}
 	sort.Strings(files)
+	var pending []string
 	for _, f := range files {
 		var n int
 		if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE name=?`, f).Scan(&n); err != nil {
 			return err
 		}
-		if n > 0 {
-			continue
+		if n == 0 {
+			pending = append(pending, f)
 		}
-		body, _ := migrations.ReadFile(f)
-		if err := s.runMigration(ctx, f, string(body)); err != nil {
-			return err
-		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	if err := s.runMigrations(ctx, migrations, pending); err != nil {
+		return fmt.Errorf("%w: %w", ErrMigration, err)
 	}
 	return nil
 }
@@ -77,8 +83,18 @@ func (s *Store) migrate(ctx context.Context) error {
 // cascade into referencing rows. Foreign keys are re-checked before commit.
 const noFKMarker = "-- kitepanel:no-foreign-keys"
 
-func (s *Store) runMigration(ctx context.Context, name, body string) error {
-	noFK := strings.HasPrefix(body, noFKMarker)
+// runMigrations applies all files or none, so the previous version can go on when one fails.
+func (s *Store) runMigrations(ctx context.Context, from fs.FS, files []string) error {
+	bodies := make([]string, len(files))
+	noFK := false
+	for i, f := range files {
+		b, err := fs.ReadFile(from, f)
+		if err != nil {
+			return err
+		}
+		bodies[i] = string(b)
+		noFK = noFK || strings.HasPrefix(bodies[i], noFKMarker)
+	}
 	if noFK {
 		// Only one connection exists (SetMaxOpenConns(1)), so the pragma applies to the tx below.
 		if _, err := s.DB.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
@@ -91,8 +107,13 @@ func (s *Store) runMigration(ctx context.Context, name, body string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, body); err != nil {
-		return fmt.Errorf("migration %s: %w", name, err)
+	for i, f := range files {
+		if _, err := tx.ExecContext(ctx, bodies[i]); err != nil {
+			return fmt.Errorf("migration %s: %w", f, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(name) VALUES(?)`, f); err != nil {
+			return err
+		}
 	}
 	if noFK {
 		rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
@@ -102,11 +123,8 @@ func (s *Store) runMigration(ctx context.Context, name, body string) error {
 		bad := rows.Next()
 		rows.Close()
 		if bad {
-			return fmt.Errorf("migration %s: foreign key check failed", name)
+			return errors.New("foreign key check failed")
 		}
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(name) VALUES(?)`, name); err != nil {
-		return err
 	}
 	return tx.Commit()
 }
