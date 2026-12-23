@@ -64,6 +64,7 @@ type Server struct {
 	onceMu      sync.Mutex  // held while a by-hand task is checked for a running twin and queued
 	cronDirty   atomic.Bool // a cron change could not reach the agent yet
 	wafHist     wafHistory
+	updating    atomic.Bool // a panel update is being installed
 	web         fs.FS
 	// Shutdown is called after a successful self-update so systemd restarts the new binary.
 	Shutdown func()
@@ -113,6 +114,7 @@ func New(o Options) *Server {
 	s.settings = newSettingsCache(o.Store)
 	o.Hub.OnJobDone = s.onJobDone
 	o.Hub.OnWAFLive = s.noteWAF
+	o.Hub.KeepMetrics = func() bool { return s.settings.Get("metrics_enabled") != "off" }
 	o.Hub.OnConnect = func(ctx context.Context, _ string) {
 		if crons, err := s.store.ListCrons(ctx, nil); err == nil && (len(crons) > 0 || s.cronDirty.Load()) {
 			s.syncCron(ctx, nil)
@@ -171,6 +173,11 @@ func (s *Server) Handler() http.Handler {
 
 	a("GET /api/server", s.getLocal)
 	a("GET /api/server/metrics", s.localMetrics)
+	a("GET /api/server/metrics/info", s.metricsInfo)
+	p("DELETE /api/server/metrics", auth.PermSettingsManage, s.requireSudo(s.clearMetrics))
+	a("GET /api/dashboard", s.getDashboard)
+	a("PUT /api/dashboard/modules", s.putDashboardModules)
+	a("PUT /api/dashboard/memo", s.putDashboardMemo)
 
 	a("GET /api/sites", s.listSites)
 	p("POST /api/sites", auth.PermSitesCreate, s.createSite)
@@ -303,6 +310,7 @@ func (s *Server) Handler() http.Handler {
 	p("GET /api/system/update", auth.PermPanelUpdate, s.checkUpdate)
 	p("POST /api/system/update", auth.PermPanelUpdate, s.applyUpdate)
 	p("POST /api/system/rollback", auth.PermPanelUpdate, s.rollback)
+	p("POST /api/system/restart", auth.PermRestart, s.requireSudo(s.restart))
 	p("POST /api/system/agent-update", auth.PermPanelUpdate, s.agentUpdate)
 
 	// Logs: the same handlers serve the panel (session) and the public API (read-only API keys).

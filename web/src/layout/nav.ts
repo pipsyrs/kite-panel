@@ -2,6 +2,9 @@ import {
   Activity,
   Archive,
   BellRing,
+  ChartLine,
+  Cpu,
+  HeartPulse,
   FolderUp,
   Clock,
   Database,
@@ -42,7 +45,7 @@ export const navGroups: { label?: string; items: NavItem[] }[] = [
       { to: '/waf', label: 'WAF', icon: ShieldHalf, perm: 'waf.manage' },
       { to: '/security', label: 'Security', icon: ShieldCheck, perm: 'security.manage' },
       { to: '/terminal', label: 'Terminal', icon: SquareTerminal, perm: 'terminal' },
-      { to: '/monitoring', label: 'Monitoring', icon: BellRing },
+      { to: '/monitoring', label: 'Monitoring', icon: ChartLine },
       { to: '/jobs', label: 'Activity', icon: Activity },
       { to: '/logs', label: 'Logs', icon: ScrollText },
     ],
@@ -54,4 +57,11 @@ export const navGroups: { label?: string; items: NavItem[] }[] = [
       { to: '/settings', label: 'Settings', icon: Settings, perm: 'settings.manage' },
     ],
   },
+]
+
+/** Pages opened from the dashboard overview; quick search finds them too. */
+export const overviewPages: NavItem[] = [
+  { to: '/alerts', label: 'Alerts', icon: BellRing },
+  { to: '/uptime', label: 'Uptime checks', icon: HeartPulse },
+  { to: '/processes', label: 'Processes', icon: Cpu, perm: 'logs.server' },
 ]

@@ -2,7 +2,10 @@ package agent
 
 import (
 	"bufio"
+	"io"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -13,11 +16,16 @@ import (
 
 // Collector computes rates (CPU, network, disk I/O) from consecutive /proc samples.
 type Collector struct {
-	prevCPU            [2]uint64 // idle, total
-	prevRx, prevTx     uint64
-	prevRead, prevWrit uint64
-	prevAt             time.Time
+	prevCPU  [2]uint64 // idle, total
+	prevNet  map[string]netCount
+	prevDisk diskCount
+	prevAt   time.Time
 }
+
+type netCount struct{ rx, tx uint64 }
+
+// diskCount sums whole disks since boot: bytes, finished operations and ms spent on them.
+type diskCount struct{ read, write, ops, ms uint64 }
 
 func (c *Collector) Collect() protocol.Metrics {
 	now := time.Now()
@@ -45,20 +53,40 @@ func (c *Collector) Collect() protocol.Metrics {
 	m.Load, m.Procs = readLoad()
 	m.Uptime = readUptime()
 
-	rx, tx := readNet()
-	rd, wr := readDiskIO()
-	if !c.prevAt.IsZero() {
-		sec := now.Sub(c.prevAt).Seconds()
-		if sec > 0 {
-			m.NetRx = rate(rx, c.prevRx, sec)
-			m.NetTx = rate(tx, c.prevTx, sec)
-			m.DiskRead = rate(rd, c.prevRead, sec)
-			m.DiskWrite = rate(wr, c.prevWrit, sec)
+	nets, disk := readNet(), readDiskIO()
+	sec := now.Sub(c.prevAt).Seconds()
+	timed := !c.prevAt.IsZero() && sec > 0
+	m.Nets = []protocol.NetRate{}
+	for _, name := range slices.Sorted(maps.Keys(nets)) {
+		n := nets[name]
+		m.NetRxSum += n.rx
+		m.NetTxSum += n.tx
+		r := protocol.NetRate{Name: name}
+		// An interface that just appeared has no rate yet: its total is not traffic of this moment.
+		if p, ok := c.prevNet[name]; ok && timed {
+			r.Rx, r.Tx = rate(n.rx, p.rx, sec), rate(n.tx, p.tx, sec)
+		}
+		m.NetRx += r.Rx
+		m.NetTx += r.Tx
+		if len(m.Nets) < maxNets {
+			m.Nets = append(m.Nets, r)
 		}
 	}
-	c.prevRx, c.prevTx, c.prevRead, c.prevWrit, c.prevAt = rx, tx, rd, wr, now
+	if timed {
+		p := c.prevDisk
+		m.DiskRead = rate(disk.read, p.read, sec)
+		m.DiskWrite = rate(disk.write, p.write, sec)
+		m.DiskOps = rate(disk.ops, p.ops, sec)
+		if disk.ops > p.ops && disk.ms >= p.ms {
+			m.DiskWait = float64(disk.ms-p.ms) / float64(disk.ops-p.ops)
+		}
+	}
+	c.prevNet, c.prevDisk, c.prevAt = nets, disk, now
 	return m
 }
+
+// maxNets bounds the interfaces reported one by one (totals count all of them).
+const maxNets = 16
 
 func rate(cur, prev uint64, sec float64) float64 {
 	if cur < prev {
@@ -149,13 +177,19 @@ func readUptime() int64 {
 	return int64(f)
 }
 
-func readNet() (rx, tx uint64) {
+func readNet() map[string]netCount {
 	f, err := os.Open("/proc/net/dev")
 	if err != nil {
-		return
+		return nil
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
+	return parseNet(f)
+}
+
+// parseNet reads /proc/net/dev, without loopback and container interfaces.
+func parseNet(r io.Reader) map[string]netCount {
+	out := map[string]netCount{}
+	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		name, rest, ok := strings.Cut(sc.Text(), ":")
 		if !ok {
@@ -169,33 +203,37 @@ func readNet() (rx, tx uint64) {
 		if len(fs) < 9 {
 			continue
 		}
-		r, _ := strconv.ParseUint(fs[0], 10, 64)
-		t, _ := strconv.ParseUint(fs[8], 10, 64)
-		rx += r
-		tx += t
+		rx, _ := strconv.ParseUint(fs[0], 10, 64)
+		tx, _ := strconv.ParseUint(fs[8], 10, 64)
+		out[name] = netCount{rx, tx}
 	}
-	return
+	return out
 }
 
-// readDiskIO sums sectors of whole disks (sd*, vd*, xvd*, nvme*n*), skipping partitions.
-func readDiskIO() (read, write uint64) {
+func readDiskIO() diskCount {
 	f, err := os.Open("/proc/diskstats")
 	if err != nil {
-		return
+		return diskCount{}
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
+	return parseDiskstats(f)
+}
+
+// parseDiskstats sums whole disks (sd*, vd*, xvd*, nvme*n*), skipping partitions.
+func parseDiskstats(r io.Reader) (d diskCount) {
+	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		fs := strings.Fields(sc.Text())
-		if len(fs) < 10 || !wholeDisk(fs[2]) {
+		if len(fs) < 11 || !wholeDisk(fs[2]) {
 			continue
 		}
-		r, _ := strconv.ParseUint(fs[5], 10, 64)
-		w, _ := strconv.ParseUint(fs[9], 10, 64)
-		read += r * 512
-		write += w * 512
+		n := func(i int) uint64 { v, _ := strconv.ParseUint(fs[i], 10, 64); return v }
+		d.read += n(5) * 512
+		d.write += n(9) * 512
+		d.ops += n(3) + n(7)
+		d.ms += n(6) + n(10)
 	}
-	return
+	return d
 }
 
 func wholeDisk(name string) bool {

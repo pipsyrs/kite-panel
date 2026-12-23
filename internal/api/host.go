@@ -52,25 +52,6 @@ func (s *Server) getLocal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, v)
 }
 
-func (s *Server) localMetrics(w http.ResponseWriter, r *http.Request) {
-	sv, ok := s.local(r.Context())
-	if !ok {
-		writeJSON(w, 200, []store.MetricPoint{})
-		return
-	}
-	ranges := map[string][2]int64{"1h": {3600, 60}, "24h": {86400, 300}, "7d": {7 * 86400, 1800}, "30d": {30 * 86400, 7200}}
-	rg, ok := ranges[r.URL.Query().Get("range")]
-	if !ok {
-		rg = ranges["1h"]
-	}
-	pts, err := s.store.MetricHistory(r.Context(), sv.ID, time.Now().Unix()-rg[0], rg[1])
-	if err != nil {
-		internalErr(w, r, err)
-		return
-	}
-	writeJSON(w, 200, pts)
-}
-
 // Agent endpoints
 
 func (s *Server) agentEnroll(w http.ResponseWriter, r *http.Request) {

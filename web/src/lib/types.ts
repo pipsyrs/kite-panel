@@ -48,6 +48,12 @@ export interface Metrics {
   net_tx: number
   disk_read: number
   disk_write: number
+  /** Missing from agents before 0.35. */
+  disk_ops?: number
+  disk_wait?: number
+  net_rx_total?: number
+  net_tx_total?: number
+  nets?: { name: string; rx: number; tx: number }[]
   uptime: number
   procs: number
 }
@@ -156,6 +162,22 @@ export interface MetricPoint {
   load1: number
   net_rx: number
   net_tx: number
+  /** null: recorded before 0.35. */
+  load5: number | null
+  load15: number | null
+  swap: number | null
+  disk_read: number | null
+  disk_write: number | null
+  disk_ops: number | null
+  disk_wait: number | null
+}
+
+export interface MetricsInfo {
+  enabled: boolean
+  days: number
+  size: number
+  first: number
+  ifaces: string[]
 }
 
 export interface AuditEntry {

@@ -28,6 +28,7 @@ type rpcHandler func(ctx context.Context, req protocol.Request) (any, error)
 // RPC answers the controller's short requests (reads and quick file operations).
 type RPC struct {
 	DryRun   bool
+	Busy     func() bool // a job is running
 	handlers map[string]rpcHandler
 }
 
@@ -87,6 +88,7 @@ func NewRPC(dryRun bool) *RPC {
 	}
 	r.handlers[protocol.ReqProcesses] = r.processes
 	r.handlers[protocol.ReqProcessKill] = r.processKill
+	r.handlers[protocol.ReqReboot] = r.reboot
 	r.handlers[protocol.ReqSecurityOverview] = r.security(securityOverview)
 	r.handlers[protocol.ReqSecurityBan] = r.security(f2bBan("banip"))
 	r.handlers[protocol.ReqSecurityUnban] = r.security(f2bBan("unbanip"))

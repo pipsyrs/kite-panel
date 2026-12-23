@@ -5,7 +5,7 @@ import { useApi } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { openPage } from '../lib/page'
 import type { Site } from '../lib/types'
-import { navGroups } from '../layout/nav'
+import { navGroups, overviewPages } from '../layout/nav'
 import { cx, Modal } from './ui'
 
 interface Command {
@@ -66,9 +66,9 @@ function Palette({ onClose }: { onClose: () => void }) {
   const listRef = useRef<HTMLUListElement>(null)
 
   const all = useMemo<Command[]>(() => {
-    const pages = navGroups.flatMap((g) =>
-      g.items.filter((n) => !n.perm || can(n.perm)).map((n) => ({ id: 'p' + n.to, label: t(n.label), hint: t('Page'), to: n.to, icon: n.icon })),
-    )
+    const pages = [...navGroups.flatMap((g) => g.items), ...overviewPages]
+      .filter((n) => !n.perm || can(n.perm))
+      .map((n) => ({ id: 'p' + n.to, label: t(n.label), hint: t('Page'), to: n.to, icon: n.icon }))
     pages.push({ id: 'p/profile', label: t('Profile & security'), hint: t('Page'), to: '/profile', icon: UserCircle })
     const webs = (sites.data ?? []).map((s) => ({ id: 's' + s.id, label: s.domain, hint: t('Website'), to: `/websites/${s.id}`, icon: Globe }))
     return [...pages, ...webs]

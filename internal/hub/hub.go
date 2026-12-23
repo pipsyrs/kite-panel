@@ -83,11 +83,16 @@ type TermSink struct {
 
 func (t *TermSink) close() { t.once.Do(func() { close(t.Done) }) }
 
+// minuteAgg sums the samples of one minute.
 type minuteAgg struct {
 	minute int64
 	n      int
-	p      store.MetricPoint
+	sum    [metricFields]float64
+	nets   map[string][2]float64 // interface: rx, tx
+	full   bool                  // the agent reports disk operations and interfaces
 }
+
+const metricFields = 13
 
 // The live charts show the last 3 minutes (one sample every 2 seconds).
 const (
@@ -111,6 +116,8 @@ type Hub struct {
 	OnJobDone func(ctx context.Context, j *store.Job, res protocol.JobResult)
 	// OnWAFLive receives the number of requests the WAF just blocked (attack spike alerts).
 	OnWAFLive func(n int)
+	// KeepMetrics says whether minutes are stored for the charts (nil = yes). Live values always flow.
+	KeepMetrics func() bool
 	// OnConnect runs when an agent says hello (used to re-sync cron after downtime).
 	OnConnect func(ctx context.Context, serverID string)
 }
@@ -570,27 +577,46 @@ func (h *Hub) aggregate(ctx context.Context, id string, m protocol.Metrics) {
 	a := h.agg[id]
 	var flush *store.MetricPoint
 	if a != nil && a.minute != minute && a.n > 0 {
-		n := float64(a.n)
-		p := store.MetricPoint{TS: a.minute, CPU: a.p.CPU / n, Mem: a.p.Mem / n, Disk: a.p.Disk / n, Load1: a.p.Load1 / n, NetRx: a.p.NetRx / n, NetTx: a.p.NetTx / n}
-		flush = &p
+		flush = a.point()
 	}
 	if a == nil || a.minute != minute {
-		a = &minuteAgg{minute: minute}
+		a = &minuteAgg{minute: minute, nets: map[string][2]float64{}}
 		h.agg[id] = a
 	}
 	a.n++
-	a.p.CPU += m.CPU
-	a.p.Mem += pct(m.MemUsed, m.MemTotal)
-	a.p.Disk += pct(m.DiskUsed, m.DiskTotal)
-	a.p.Load1 += m.Load[0]
-	a.p.NetRx += m.NetRx
-	a.p.NetTx += m.NetTx
+	for i, v := range [metricFields]float64{m.CPU, pct(m.MemUsed, m.MemTotal), pct(m.DiskUsed, m.DiskTotal), m.Load[0], m.NetRx, m.NetTx,
+		m.Load[1], m.Load[2], pct(m.SwapUsed, m.SwapTotal), m.DiskRead, m.DiskWrite, m.DiskOps, m.DiskWait} {
+		a.sum[i] += v
+	}
+	a.full = m.Nets != nil
+	for _, n := range m.Nets {
+		v := a.nets[n.Name]
+		a.nets[n.Name] = [2]float64{v[0] + n.Rx, v[1] + n.Tx}
+	}
 	h.mu.Unlock()
-	if flush != nil {
+	if flush != nil && (h.KeepMetrics == nil || h.KeepMetrics()) {
 		if err := h.store.InsertMetric(ctx, id, *flush); err != nil {
 			slog.Warn("store metric", "server", id, "err", err)
 		}
 	}
+}
+
+// point averages the minute.
+func (a *minuteAgg) point() *store.MetricPoint {
+	n := float64(a.n)
+	v := a.sum
+	for i := range v {
+		v[i] /= n
+	}
+	p := &store.MetricPoint{TS: a.minute, CPU: v[0], Mem: v[1], Disk: v[2], Load1: v[3], NetRx: v[4], NetTx: v[5],
+		Load5: &v[6], Load15: &v[7], Swap: &v[8], DiskRead: &v[9], DiskWrite: &v[10]}
+	if a.full {
+		p.DiskOps, p.DiskWait = &v[11], &v[12]
+	}
+	for _, name := range slices.Sorted(maps.Keys(a.nets)) {
+		p.Nets = append(p.Nets, store.NetPoint{Iface: name, Rx: a.nets[name][0] / n, Tx: a.nets[name][1] / n})
+	}
+	return p
 }
 
 // Browser clients

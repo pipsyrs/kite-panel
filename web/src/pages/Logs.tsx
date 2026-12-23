@@ -8,7 +8,7 @@ import { useApi, useDocumentTitle } from '../lib/hooks'
 import { bytes, dateTime } from '../lib/format'
 import type { AuditEntry } from '../lib/types'
 import { Alert, Badge, Button, Card, Checkbox, Input, LiveStamp, PageHeader, Select, Tabs } from '../components/ui'
-import { DataTable, downloadCSV, FilterBar, LoadMore, Pager, type Column } from '../components/datatable'
+import { DataTable, downloadCSV, FilterBar, LoadMore, Pager, type Column, wrapText } from '../components/datatable'
 import { ApiKeys } from '../components/apikeys'
 import { tt, useT } from '../lib/i18n'
 import { useLive } from '../lib/live'
@@ -228,7 +228,7 @@ function PanelLogs() {
     { key: 'time', header: 'Time', cell: (e) => <Time t={e.created_at} /> },
     { key: 'user', header: 'User', primary: true, cell: (e) => <span className="font-medium">{e.username || tt('system')}</span> },
     { key: 'action', header: 'Action', cell: (e) => <code className="font-mono text-xs">{e.action}</code> },
-    { key: 'target', header: 'Target', className: 'max-w-96 truncate', cell: (e) => <span title={e.target}>{e.target || '-'}</span> },
+    { key: 'target', header: 'Target', className: wrapText, cell: (e) => e.target || '-' },
     { key: 'ip', header: 'IP', cell: (e) => <span className="font-mono text-xs text-muted">{e.ip || '-'}</span> },
   ]
   return (
@@ -284,9 +284,9 @@ function accessCols(filterIP: (ip: string) => void): Column<LogEntry>[] {
       key: 'request',
       header: 'Request',
       primary: true,
-      className: 'max-w-[28rem] truncate',
+      className: wrapText,
       cell: (e) => (
-        <span title={e.path}>
+        <span>
           <span className="mr-1.5 font-mono text-xs text-subtle">{e.method}</span>
           <span className="font-mono text-xs">{e.path ?? e.raw}</span>
         </span>
@@ -303,14 +303,14 @@ function accessCols(filterIP: (ip: string) => void): Column<LogEntry>[] {
       ),
     },
     { key: 'bytes', header: 'Size', align: 'right', hideMobile: true, cell: (e) => <span className="text-muted tabular-nums">{e.bytes != null ? bytes(e.bytes) : '-'}</span> },
-    { key: 'ua', header: 'User agent', hideMobile: true, className: 'max-w-64 truncate', cell: (e) => <span className="text-xs text-muted" title={e.ua}>{e.ua || '-'}</span> },
+    { key: 'ua', header: 'User agent', hideMobile: true, className: 'min-w-48 whitespace-normal wrap-anywhere', cell: (e) => <span className="text-xs text-muted">{e.ua || '-'}</span> },
   ]
 }
 
 const errorCols: Column<LogEntry>[] = [
   { key: 'time', header: 'Time', cell: (e) => <Time t={e.time} /> },
   { key: 'level', header: 'Level', cell: (e) => <LevelBadge level={e.level} /> },
-  { key: 'msg', header: 'Message', primary: true, className: 'max-w-[36rem] truncate', cell: (e) => <span className="font-mono text-xs" title={e.message}>{e.message}</span> },
+  { key: 'msg', header: 'Message', primary: true, className: wrapText, cell: (e) => <span className="font-mono text-xs">{e.message}</span> },
   { key: 'ip', header: 'Client', cell: (e) => <span className="font-mono text-xs text-muted">{e.ip || '-'}</span> },
 ]
 
@@ -321,9 +321,9 @@ const wafCols: Column<LogEntry>[] = [
     key: 'request',
     header: 'Request',
     primary: true,
-    className: 'max-w-[28rem] truncate',
+    className: wrapText,
     cell: (e) => (
-      <span title={e.path}>
+      <span>
         <span className="mr-1.5 font-mono text-xs text-subtle">{e.method}</span>
         <span className="font-mono text-xs">{e.path}</span>
       </span>
@@ -353,7 +353,7 @@ function Summary({ entries }: { entries: LogEntry[] }) {
         </span>
       ))}
       {s.top.length > 0 && (
-        <span className="min-w-0 truncate">
+        <span className="min-w-0">
           {t('Top IPs:')}{' '}
           {s.top.map(([ip, n]) => (
             <span key={ip} className="mr-2 font-mono">
@@ -613,7 +613,7 @@ const journalCols: Column<LogEntry>[] = [
   { key: 'time', header: 'Time', cell: (e) => <Time t={e.time} /> },
   { key: 'level', header: 'Level', cell: (e) => <LevelBadge level={e.level} /> },
   { key: 'unit', header: 'Source', cell: (e) => <span className="text-muted">{e.unit || '-'}</span> },
-  { key: 'msg', header: 'Message', primary: true, className: 'max-w-[40rem] truncate', cell: (e) => <span className="font-mono text-xs" title={e.message}>{e.message}</span> },
+  { key: 'msg', header: 'Message', primary: true, className: wrapText, cell: (e) => <span className="font-mono text-xs">{e.message}</span> },
 ]
 
 function SourceLogs({ sourcesPath, logPath, header }: { sourcesPath: string | null; logPath: (source: string) => string; header?: React.ReactNode }) {

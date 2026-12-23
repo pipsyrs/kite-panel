@@ -28,12 +28,13 @@ const (
 	PermBackups        Perm = "backups.manage" // back up and restore websites, databases and the panel
 	PermMail           Perm = "mail.manage"    // mail server: domains, mailboxes, forwarders
 	PermRepair         Perm = "system.repair"  // check and repair the panel and crashed services
+	PermRestart        Perm = "system.restart" // restart the panel or the whole server
 	PermClean          Perm = "system.clean"   // free disk space (caches, old logs, old backups)
 )
 
 var adminPerms = map[Perm]bool{PermUsersManage: true, PermSettingsManage: true, PermSitesCreate: true, PermSitesManage: true,
 	PermAppsManage: true, PermTerminal: true, PermAuditView: true, PermPanelUpdate: true, PermLogsServer: true, PermAPIKeys: true,
-	PermFiles: true, PermDocker: true, PermSecurity: true, PermWAF: true, PermBackups: true, PermMail: true, PermRepair: true, PermClean: true}
+	PermFiles: true, PermDocker: true, PermSecurity: true, PermWAF: true, PermBackups: true, PermMail: true, PermRepair: true, PermClean: true, PermRestart: true}
 
 var rolePerms = map[string]map[Perm]bool{
 	RoleOwner:     adminPerms,
