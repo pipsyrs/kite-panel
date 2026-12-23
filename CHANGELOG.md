@@ -9,6 +9,29 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.36.0] - 2026-12-23
+
+### Added
+- **WAF with ten tabs**: Overview, Websites, Blockade, Black & white list, Region, Traffic limit, Custom rules, Attack map, Reports and Global.
+  - Overview: requests and malicious requests compared with the period before, requests per second, traffic sent, response time (averaged from a 10% sample), map, top addresses and HTTP status codes.
+  - Websites: switches in the table; a simulated attack per website.
+  - Blockade: blocked requests with details, search, CSV export and clearing; a record of temporary blocks (kept for a year); hits per rule.
+  - Lists for IP addresses (also ranges such as `192.0.2.1-192.0.2.50` and IPv6), user agents and URLs, with notes, import and export.
+  - Region rules per website: block countries or allow only some, answering 403, 404, 503 or closing the connection.
+  - Traffic limits per address, counted per IP or per IP and user agent; going over can block the IP for a while.
+  - Custom rules with up to eight conditions on URL, query, user agent, referer, cookie, method, IP and country.
+  - Global: main switch, default protections, forbidden words, CDN addresses, public block lists (Spamhaus DROP, blocklist.de; off by default, only downloaded), export, import and reset.
+- New protections: command execution, fake search engines, missing user agent, unusual HTTP methods. Off on websites that already use the WAF; turn them on there or for all websites under Global.
+- Visitor addresses behind Cloudflare or another CDN (off by default, per website).
+
+### Changed
+- Blocked countries and the URL/user agent rules of each website became Region and Custom rules. This happens by itself; what is blocked stays the same.
+
+### Fixed
+- A rate limit with burst 0 was rejected by nginx.
+- Automatic bans never block the servers of Cloudflare or of your own CDN list.
+- The user menu was cut off in the top bar on phones.
+
 ## [0.35.0] - 2026-12-23
 
 ### Added
