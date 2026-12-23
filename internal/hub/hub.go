@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -217,6 +218,9 @@ func (h *Hub) AgentVersion(serverID string) string {
 	return ""
 }
 
+// oldAgent replaces an old agent's "unknown request" with what to do about it.
+const oldAgent = "the server agent is older than the panel and cannot do this yet: click the version number and update it"
+
 func encode(typ string, id string, data any) ([]byte, error) {
 	msg, err := protocol.Encode(typ, id, data)
 	if err == nil && len(msg) > protocol.MaxMessage { // the agent would drop the connection and every job with it
@@ -269,6 +273,9 @@ func (h *Hub) Request(ctx context.Context, serverID string, req protocol.Request
 	defer cancel()
 	select {
 	case r := <-ch:
+		if r.Error == protocol.UnknownRequest {
+			r.Error = oldAgent
+		}
 		return r, nil
 	case <-ctx.Done():
 		return protocol.Response{}, errors.New("agent did not answer")
@@ -500,6 +507,9 @@ func (h *Hub) handleAgent(ctx context.Context, a *agentConn, ip string, env prot
 		if len(r.Data) > maxJobData {
 			slog.Warn("job result dropped: too large", "job", env.ID, "bytes", len(r.Data))
 			r.Data = nil
+		}
+		if strings.HasPrefix(r.Error, protocol.UnknownAction) {
+			r.Error = oldAgent
 		}
 		h.forgetJob(env.ID)
 		switch {

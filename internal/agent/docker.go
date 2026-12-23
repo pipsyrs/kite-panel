@@ -722,5 +722,5 @@ func (f *fakeDaemon) handle(kind string, q dockerReq) (any, error) {
 	case protocol.ReqDockerProjectGet:
 		return projectGet(context.Background(), q)
 	}
-	return nil, userErr("unknown request")
+	return nil, userErr(protocol.UnknownRequest)
 }

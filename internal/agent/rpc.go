@@ -107,7 +107,7 @@ func NewRPC(dryRun bool) *RPC {
 func (r *RPC) Answer(ctx context.Context, req protocol.Request) protocol.Response {
 	h := r.handlers[req.Kind]
 	if h == nil {
-		return protocol.Response{Error: "unknown request"}
+		return protocol.Response{Error: protocol.UnknownRequest}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
 	defer cancel()
