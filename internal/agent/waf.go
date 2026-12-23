@@ -133,7 +133,10 @@ func RenderWAFHTTP(c spec.WAFConfig, bots string) string {
 	if slices.ContainsFunc(c.Sites, func(s spec.WAFSite) bool { return s.Enabled }) {
 		// $kp_waf_reason is set by protected websites; a request refused by limit_req is a CC block.
 		b.WriteString("map \"$kp_waf_reason|$limit_req_status\" $kp_waf_rule { default \"\"; \"~^\\|REJECTED$\" \"cc\"; \"~^([^|]+)\\|\" \"$1\"; }\n")
-		b.WriteString(`log_format kp_waf escape=json '{"t":$msec,"ip":"$remote_addr","host":"$host","m":"$request_method","u":"$request_uri","s":$status,"r":"$kp_waf_rule","id":"$kp_waf_id","ua":"$http_user_agent"}';` + "\n")
+		// An error page is an internal redirect: a GET without a query. A map keeps its first value,
+		// so the rules and the log still see the visitor's request.
+		b.WriteString("map $request_method $kp_waf_method { default $request_method; }\nmap $args $kp_waf_args { default $args; }\n")
+		b.WriteString(`log_format kp_waf escape=json '{"t":$msec,"ip":"$remote_addr","host":"$host","m":"$kp_waf_method","u":"$request_uri","s":$status,"r":"$kp_waf_rule","id":"$kp_waf_id","ua":"$http_user_agent"}';` + "\n")
 		// Response times: a sample is enough for an average.
 		fmt.Fprintf(&b, "split_clients $request_id $kp_waf_sample { %d%% 1; * 0; }\nlog_format kp_perf '$msec $request_time';\n", wafSampleRate)
 	}
@@ -170,7 +173,7 @@ func countryMap(codes []string, v int) string {
 
 func condVar(r spec.WAFCustom, i int) string { return fmt.Sprintf("kp_waf_c_%s_%d", r.ID, i) }
 
-var condSource = map[string]string{"url": "$request_uri", "query": "$args", "ua": "$http_user_agent", "referer": "$http_referer", "cookie": "$http_cookie", "method": "$request_method"}
+var condSource = map[string]string{"url": "$request_uri", "query": "$kp_waf_args", "ua": "$http_user_agent", "referer": "$http_referer", "cookie": "$http_cookie", "method": "$kp_waf_method"}
 
 // condExpr is the nginx "if" test of one condition.
 func condExpr(r spec.WAFCustom, i int) string {
@@ -228,6 +231,7 @@ func RenderWAFSite(s spec.WAFSite, c spec.WAFConfig) string {
 		}
 		b.WriteString("real_ip_header X-Forwarded-For;\nreal_ip_recursive on;\n")
 	}
+	b.WriteString("set $kp_waf_seen $kp_waf_method;\n") // read it before any redirect
 	b.WriteString("set $kp_waf_reason \"\";\nset $kp_waf_id \"\";\nset $kp_waf_code 403;\n")
 	when := func(on bool, cond, reason string) {
 		if on {
@@ -244,7 +248,7 @@ func RenderWAFSite(s spec.WAFSite, c spec.WAFConfig) string {
 	for _, p := range wafPatterns {
 		when(on[p.Var], "$"+p.Var, wafReasons[p.Var])
 	}
-	when(s.Methods, `$request_method !~ "^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$"`, "method")
+	when(s.Methods, `$kp_waf_method !~ "^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$"`, "method")
 	when(len(c.Words) > 0, "$kp_waf_words", "words")
 	when(len(c.URLBlack) > 0, "$kp_waf_urllist", "url-list")
 	codes := map[int]bool{403: true}

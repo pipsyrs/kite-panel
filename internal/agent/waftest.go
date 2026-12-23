@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/kitepanel/kitepanel/internal/protocol"
@@ -99,14 +101,47 @@ func runWAFTests(ctx context.Context, domain, httpsAddr, httpAddr string) ([]waf
 			return nil, errors.New("no answer")
 		}
 	}
+	// A website may answer 403 on its own: only what the WAF logged was stopped by it.
+	log := wafLogRoot + "/" + domain + "/waf.log"
+	var from int64
+	if fi, err := os.Stat(log); err == nil {
+		from = fi.Size()
+	}
 	out := []wafTestResult{}
 	for _, t := range wafTests {
 		code, err := do(scheme, t.method, t.target, t.ua)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, wafTestResult{t.rule, code, code == 403})
+		out = append(out, wafTestResult{Rule: t.rule, Status: code})
 		time.Sleep(120 * time.Millisecond) // stay below a sensible rate limit
 	}
+	logged := wafLogged(log, from)
+	for i, t := range wafTests {
+		out[i].Blocked = out[i].Status == 403 && logged[t.method+" "+t.target+" "+t.ua]
+	}
 	return out, nil
+}
+
+// wafLogged returns the requests of this server that the WAF logged after an offset.
+func wafLogged(path string, from int64) map[string]bool {
+	out := map[string]bool{}
+	f, err := os.Open(path)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || fi.Size() < from { // rotated meanwhile
+		from = 0
+	}
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return out
+	}
+	raw, _ := io.ReadAll(io.LimitReader(f, 4<<20))
+	for l := range strings.Lines(string(raw)) {
+		if e := parseWAFLine([]byte(l)); e.IP == "127.0.0.1" && e.Result != "" {
+			out[e.Method+" "+e.Path+" "+e.UA] = true
+		}
+	}
+	return out
 }
