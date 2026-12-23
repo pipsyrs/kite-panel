@@ -8,7 +8,9 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
+	"net/url"
 	"os"
+	pathpkg "path"
 	"slices"
 	"sort"
 	"strings"
@@ -23,9 +25,11 @@ import (
 
 type WAFBan struct {
 	IP    string `json:"ip"`
+	Since int64  `json:"since"`
 	Until int64  `json:"until"`
 	Hits  int    `json:"hits"`
 	Site  string `json:"site"`
+	Rule  string `json:"rule"` // what the last blocked request matched
 }
 
 type wafBanner struct {
@@ -45,7 +49,8 @@ func (w *wafBanner) configure(c spec.WAFConfig) {
 	w.Lock()
 	defer w.Unlock()
 	w.cfg, w.white = c, nil
-	for _, s := range c.Whitelist {
+	// Blocking a CDN's own servers would take the website offline for everyone behind them.
+	for _, s := range slices.Concat(ipPrefixes(c.Whitelist), ipPrefixes(c.CDNRanges), cloudflareRanges) {
 		if p, err := netip.ParsePrefix(s); err == nil {
 			w.white = append(w.white, p)
 		} else if a, err := netip.ParseAddr(s); err == nil {
@@ -107,6 +112,7 @@ func startWAFWatcher(ctx context.Context) {
 				}
 			case <-daily.C:
 				wafBans.refreshGoodBots(ctx)
+				wafBans.refreshFeeds(ctx)
 			}
 		}
 	}()
@@ -157,6 +163,13 @@ func (w *wafBanner) tick(now time.Time) bool {
 			if ev.IP != "" && ev.Result != "" && wafFeed.room() {
 				wafFeed.push(liveEvent(ev, s.Domain, geo))
 			}
+			// A traffic limit that blocks: once over it is enough.
+			if ev.Result == "cc" && ev.IP != "" && !w.whitelisted(ev.IP) {
+				if m := limitBan(w.cfg.Limits, s.ID, ev.Path); m > 0 {
+					changed = w.ban(ev, s.Domain, now, m, 1) || changed
+					continue
+				}
+			}
 			if !a.Enabled {
 				continue
 			}
@@ -173,11 +186,7 @@ func (w *wafBanner) tick(now time.Time) bool {
 			h = slices.DeleteFunc(h, func(t int64) bool { return t < cut })
 			w.hits[ev.IP] = h
 			if len(h) >= a.Threshold {
-				if _, banned := w.bans[ev.IP]; !banned && len(w.bans) < 50000 {
-					w.bans[ev.IP] = WAFBan{IP: ev.IP, Until: now.Add(time.Duration(a.Minutes) * time.Minute).Unix(), Hits: len(h), Site: s.Domain}
-					slog.Info("waf auto-ban", "ip", ev.IP, "site", s.Domain, "hits", len(h))
-					changed = true
-				}
+				changed = w.ban(ev, s.Domain, now, a.Minutes, len(h)) || changed
 				delete(w.hits, ev.IP)
 			}
 		}
@@ -188,6 +197,37 @@ func (w *wafBanner) tick(now time.Time) bool {
 		w.hits = map[string][]int64{}
 	}
 	return changed
+}
+
+// ban blocks an address unless it already is; the caller holds the lock.
+func (w *wafBanner) ban(ev LogEntry, site string, now time.Time, minutes, hits int) bool {
+	if _, banned := w.bans[ev.IP]; banned || len(w.bans) >= 50000 {
+		return false
+	}
+	w.bans[ev.IP] = WAFBan{IP: ev.IP, Since: now.Unix(), Until: now.Add(time.Duration(minutes) * time.Minute).Unix(), Hits: hits, Site: site, Rule: ev.Result}
+	slog.Info("waf auto-ban", "ip", ev.IP, "site", site, "hits", hits)
+	return true
+}
+
+// limitBan returns how long a refused request blocks its address: the log does not say which limit
+// refused it, so the longest one covering that address counts.
+func limitBan(limits []spec.WAFLimit, siteID, target string) int {
+	path, _, _ := strings.Cut(target, "?")
+	if p, err := url.PathUnescape(path); err == nil {
+		path = p
+	}
+	path = strings.ToLower(pathpkg.Clean("/" + path))
+	most := 0
+	for _, l := range limits {
+		want := strings.ToLower(l.Path)
+		if n := strings.IndexByte(want, '*'); n >= 0 {
+			want = want[:n]
+		}
+		if l.Enabled && l.Ban > most && spec.ForSite(l.Sites, siteID) && strings.HasPrefix(path, strings.TrimSuffix(want, "/")) {
+			most = l.Ban
+		}
+	}
+	return most
 }
 
 // apply writes bans.conf and reloads nginx, keeping the old file if nginx rejects it.

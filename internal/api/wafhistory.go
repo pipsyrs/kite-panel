@@ -77,6 +77,7 @@ func (s *Server) runWAFHistory(ctx context.Context) {
 			}
 		}
 		last = time.Now()
+		s.noteWAFBans(ctx)
 		if s.ingestWAFPass(ctx) {
 			s.hub.Broadcast(hub.Event{Type: "waf.updated", AdminOnly: true})
 		}
@@ -109,7 +110,7 @@ func (s *Server) wafLogs(ctx context.Context) ([]wafLog, error) {
 	for _, x := range sites {
 		out = append(out, wafLog{x.Domain, "waf"})
 		if slices.Contains(protected, x.Domain) {
-			out = append(out, wafLog{x.Domain, "access"})
+			out = append(out, wafLog{x.Domain, "access"}, wafLog{x.Domain, "perf"})
 		}
 	}
 	return out, nil
@@ -171,8 +172,14 @@ func (s *Server) wafIngestCall(ctx context.Context, q protocol.WAFIngestReq) (*p
 
 func wafChunk(in *protocol.WAFIngest) store.WAFChunk {
 	ch := store.WAFChunk{Requests: in.Counts}
+	if len(in.Traffic) > 0 {
+		ch.Traffic = make(map[int64]store.WAFTraffic, len(in.Traffic))
+		for t, x := range in.Traffic {
+			ch.Traffic[t] = store.WAFTraffic{Bytes: x.Bytes, S2: x.S2, S3: x.S3, S4: x.S4, S5: x.S5, Millis: x.Millis, Samples: x.Samples}
+		}
+	}
 	for _, e := range in.Events {
-		ch.Events = append(ch.Events, store.WAFEvent{Time: e.T, IP: e.IP, Country: e.Country, Rule: e.Rule, Method: e.Method, Path: e.Path, Status: e.Status, UA: e.UA, Hits: max(e.Hits, 1)})
+		ch.Events = append(ch.Events, store.WAFEvent{Time: e.T, IP: e.IP, Country: e.Country, Rule: e.Rule, RuleID: e.RuleID, Method: e.Method, Path: e.Path, Status: e.Status, UA: e.UA, Hits: max(e.Hits, 1)})
 	}
 	return ch
 }
@@ -197,7 +204,7 @@ func (s *Server) followWAFLog(ctx context.Context, l wafLog) (bool, error) {
 		if err := s.store.SaveWAFChunk(ctx, l.domain, l.kind, ch, &cur, store.WAFImport{Inode: res.Inode, Done: true}); err != nil {
 			return changed, err
 		}
-		changed = changed || len(ch.Events) > 0 || len(ch.Requests) > 0
+		changed = changed || len(ch.Events) > 0 || len(ch.Requests) > 0 || len(ch.Traffic) > 0
 		if !res.More {
 			break
 		}
@@ -309,6 +316,11 @@ func (s *Server) wafDomains(ctx context.Context) ([]string, error) {
 	return domains, nil
 }
 
+type wafPrev struct {
+	Requests int `json:"requests"`
+	Blocked  int `json:"blocked"`
+}
+
 type wafStatsOut struct {
 	Since     int64             `json:"since"`
 	Bucket    int64             `json:"bucket"`
@@ -320,6 +332,10 @@ type wafStatsOut struct {
 	IPs       []store.WAFCount  `json:"ips"`
 	Countries []store.WAFCount  `json:"countries"`
 	Recent    []store.WAFEvent  `json:"recent"`
+	Custom    []store.WAFCount  `json:"custom"` // hits per custom and region rule id
+	Prev      wafPrev           `json:"prev"`   // the period before, equally long
+	Peak      float64           `json:"peak"`   // most requests per second in one step of the series
+	Now       float64           `json:"now"`    // requests per second in the last full 5 minutes
 	Geo       bool              `json:"geo"`
 	Approx    bool              `json:"approx"`
 	Bans      json.RawMessage   `json:"bans"`
@@ -388,7 +404,17 @@ func (s *Server) computeWAFStats(ctx context.Context, domains []string, hours in
 		got[b.T] = b
 		out.Requests += b.Requests
 		out.Blocked += b.Blocked
+		out.Peak = max(out.Peak, float64(b.Requests)/float64(bucket))
 	}
+	if out.Prev.Requests, out.Prev.Blocked, err = s.store.WAFTotals(ctx, domains, out.Since-(now-out.Since), out.Since); err != nil {
+		return out, err
+	}
+	last := now - now%store.WAFFine
+	recent, _, err := s.store.WAFTotals(ctx, domains, last-store.WAFFine, last)
+	if err != nil {
+		return out, err
+	}
+	out.Now = float64(recent) / store.WAFFine
 	for t := out.Since; t <= now; t += bucket {
 		b := got[t]
 		b.T = t
@@ -419,6 +445,9 @@ func (s *Server) computeWAFStats(ctx context.Context, domains []string, hours in
 			return out, err
 		}
 	}
+	if out.Custom, err = s.store.WAFTop(ctx, domains, "custom", keysSince, false, 300); err != nil {
+		return out, err
+	}
 	if out.Sites, err = s.store.WAFSiteTotals(ctx, domains, out.Since, 20); err != nil {
 		return out, err
 	}
@@ -429,18 +458,48 @@ func (s *Server) computeWAFStats(ctx context.Context, domains []string, hours in
 	return out, nil
 }
 
-// wafEvents lists blocked requests newest first, filtered and paged in the database.
-func (s *Server) wafEvents(w http.ResponseWriter, r *http.Request) {
-	s.wafKick()
+// wafEventFilter reads the shared filters of the event list and its export.
+func (s *Server) wafEventFilter(w http.ResponseWriter, r *http.Request) (f store.WAFEventFilter, ok bool) {
 	q := r.URL.Query()
-	rule, search := q.Get("rule"), strings.TrimSpace(q.Get("q"))
-	if len(rule) > 32 || len(search) > 200 {
+	f.Rule, f.Q = q.Get("rule"), strings.TrimSpace(q.Get("q"))
+	if len(f.Rule) > 32 || len(f.Q) > 200 || len(q.Get("site")) > 253 {
 		writeErr(w, 400, "filter too long")
-		return
+		return f, false
 	}
 	domains, err := s.wafDomains(r.Context())
 	if err != nil {
 		internalErr(w, r, err)
+		return f, false
+	}
+	if d := q.Get("site"); d != "" {
+		domains = slices.DeleteFunc(domains, func(x string) bool { return x != d })
+	}
+	f.Sites = domains
+	f.Since = time.Now().Unix() - int64(wafHours(q.Get("hours")))*3600
+	return f, true
+}
+
+// wafEvents lists blocked requests newest first, filtered and paged in the database;
+// format=csv downloads every match (the newest 10,000).
+func (s *Server) wafEvents(w http.ResponseWriter, r *http.Request) {
+	s.wafKick()
+	q := r.URL.Query()
+	f, ok := s.wafEventFilter(w, r)
+	if !ok {
+		return
+	}
+	if q.Get("format") == "csv" {
+		f.Limit = store.WAFMaxSeek
+		evs, _, _, err := s.store.ListWAFEvents(r.Context(), f)
+		if err != nil {
+			internalErr(w, r, err)
+			return
+		}
+		rows := [][]string{{"time", "hits", "rule", "method", "path", "status", "ip", "country", "site", "user_agent"}}
+		for _, e := range evs {
+			rows = append(rows, []string{time.Unix(e.Time, 0).UTC().Format(time.RFC3339), strconv.Itoa(e.Hits), e.Rule, e.Method, e.Path, strconv.Itoa(e.Status), e.IP, e.Country, e.Site, e.UA})
+		}
+		writeCSV(w, "waf-events.csv", rows)
 		return
 	}
 	page, _ := strconv.Atoi(q.Get("page"))
@@ -452,11 +511,92 @@ func (s *Server) wafEvents(w http.ResponseWriter, r *http.Request) {
 	if (page-1)*per >= store.WAFMaxSeek {
 		page = (store.WAFMaxSeek-1)/per + 1
 	}
-	since := time.Now().Unix() - int64(wafHours(q.Get("hours")))*3600
-	evs, total, capped, err := s.store.ListWAFEvents(r.Context(), store.WAFEventFilter{Sites: domains, Since: since, Rule: rule, Q: search, Limit: per, Offset: (page - 1) * per})
+	f.Limit, f.Offset = per, (page-1)*per
+	evs, total, capped, err := s.store.ListWAFEvents(r.Context(), f)
 	if err != nil {
 		internalErr(w, r, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"events": evs, "total": total, "page": page, "per_page": per, "approx": capped})
+}
+
+// clearWAFEvents deletes the stored details; the counters behind the charts and reports stay.
+func (s *Server) clearWAFEvents(w http.ResponseWriter, r *http.Request) {
+	n, err := s.store.ClearWAFEvents(r.Context())
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	s.audit(r, "waf.events_cleared", strconv.FormatInt(n, 10))
+	writeJSON(w, 200, map[string]any{"deleted": n})
+}
+
+// wafRanking lists the busiest blocked addresses (by=ip) or requested pages (by=uri).
+func (s *Server) wafRanking(w http.ResponseWriter, r *http.Request) {
+	f, ok := s.wafEventFilter(w, r)
+	if !ok {
+		return
+	}
+	by := r.URL.Query().Get("by")
+	if by != "ip" && by != "uri" {
+		writeErr(w, 422, "invalid ranking")
+		return
+	}
+	rows, err := s.store.WAFRanking(r.Context(), f, by, 200)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, rows)
+}
+
+type agentBan struct {
+	IP    string `json:"ip"`
+	Since int64  `json:"since"`
+	Until int64  `json:"until"`
+	Hits  int    `json:"hits"`
+	Site  string `json:"site"`
+	Rule  string `json:"rule"`
+}
+
+// noteWAFBans copies the agent's current temporary blocks into the record.
+func (s *Server) noteWAFBans(ctx context.Context) {
+	data, code, _ := s.agentFS(ctx, protocol.ReqWAFBans, map[string]any{})
+	if code != 0 {
+		return
+	}
+	var in struct {
+		Bans []agentBan `json:"bans"`
+	}
+	if json.Unmarshal(data, &in) != nil {
+		return
+	}
+	bans := []store.WAFBan{}
+	for _, b := range in.Bans {
+		if b.Since > 0 { // agents before 0.36 do not say when
+			bans = append(bans, store.WAFBan{IP: b.IP, Since: b.Since, Until: b.Until, Hits: b.Hits, Site: b.Site, Rule: b.Rule})
+		}
+	}
+	if err := s.store.NoteWAFBans(ctx, bans); err != nil {
+		slog.Warn("waf bans", "err", err)
+	}
+}
+
+// wafBanLog lists temporary blocks, current and past.
+func (s *Server) wafBanLog(w http.ResponseWriter, r *http.Request) {
+	s.noteWAFBans(r.Context())
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(q) > 200 {
+		writeErr(w, 400, "filter too long")
+		return
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	page = min(max(page, 1), 1000)
+	const per = 50
+	bans, total, err := s.store.ListWAFBans(r.Context(), q, per, (page-1)*per)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"bans": bans, "total": total, "page": page, "per_page": per})
 }

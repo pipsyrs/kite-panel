@@ -81,6 +81,7 @@ func NewRPC(dryRun bool) *RPC {
 	r.handlers[protocol.ReqWAFIngest] = r.wafIngest
 	r.handlers[protocol.ReqWAFBans] = r.wafBansList
 	r.handlers[protocol.ReqWAFUnban] = r.wafUnban
+	r.handlers[protocol.ReqWAFTest] = r.wafTest
 	r.handlers[protocol.ReqWAFGeo] = r.wafGeoInfo
 	r.handlers[protocol.ReqWAFLocate] = r.wafLocate
 	if !dryRun {

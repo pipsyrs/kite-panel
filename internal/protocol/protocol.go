@@ -194,6 +194,7 @@ const (
 	ReqWAFIngest = "waf.ingest" // new lines of a website's WAF or access log, for the panel's history
 	ReqWAFBans   = "waf.bans"   // current automatic bans
 	ReqWAFUnban  = "waf.unban"
+	ReqWAFTest   = "waf.test" // harmless attack requests from the server to one of its websites
 	ReqWAFGeo    = "waf.geo"
 	ReqWAFLocate = "waf.locate" // country of the server, for the attack map
 
@@ -263,7 +264,7 @@ const MaxWAFLive = 40
 // the rotated copy .1 or .n.gz once, Skip lines in, for the first import.
 type WAFIngestReq struct {
 	Domain string `json:"domain"`
-	Kind   string `json:"kind"` // waf | access
+	Kind   string `json:"kind"` // waf | access | perf
 	Inode  uint64 `json:"inode"`
 	Offset int64  `json:"offset"`
 	File   int    `json:"file"`
@@ -280,6 +281,19 @@ type WAFIngest struct {
 	Gap    bool             `json:"gap"` // the old position was rotated away: reading restarted at the live file
 	Events []WAFIngestEvent `json:"events,omitempty"`
 	Counts map[int64]int    `json:"counts,omitempty"` // access: requests per 5-minute bucket
+	// access and perf: what those requests were (agents before 0.36 leave it out).
+	Traffic map[int64]WAFTraffic `json:"traffic,omitempty"`
+}
+
+// WAFTraffic sums up the requests of one bucket. Millis and Samples come from the sampled response times.
+type WAFTraffic struct {
+	Bytes   int64 `json:"b,omitempty"`
+	S2      int   `json:"s2,omitempty"`
+	S3      int   `json:"s3,omitempty"`
+	S4      int   `json:"s4,omitempty"`
+	S5      int   `json:"s5,omitempty"`
+	Millis  int64 `json:"ms,omitempty"`
+	Samples int   `json:"n,omitempty"`
 }
 
 // WAFIngestEvent is one blocked request; Hits counts identical ones in the same minute.
@@ -288,6 +302,7 @@ type WAFIngestEvent struct {
 	IP      string `json:"ip"`
 	Country string `json:"country,omitempty"`
 	Rule    string `json:"rule"`
+	RuleID  string `json:"rule_id,omitempty"` // custom and region rules
 	Method  string `json:"method,omitempty"`
 	Path    string `json:"path,omitempty"`
 	Status  int    `json:"status,omitempty"`

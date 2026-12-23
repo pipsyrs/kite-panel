@@ -2,16 +2,21 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kitepanel/kitepanel/internal/protocol"
 	"github.com/kitepanel/kitepanel/internal/spec"
@@ -23,67 +28,202 @@ import (
 const wafSettingKey = "waf"
 
 type wafSiteSettings struct {
-	Enabled bool           `json:"enabled"`
-	Mode    string         `json:"mode"`
-	SQLi    bool           `json:"sqli"`
-	XSS     bool           `json:"xss"`
-	Trav    bool           `json:"traversal"`
-	Scanner bool           `json:"scanner"`
-	BadUA   bool           `json:"bad_ua"`
-	Region  bool           `json:"region"`
-	CC      spec.WAFCC     `json:"cc"`
-	Rules   []spec.WAFRule `json:"rules"`
+	Enabled bool       `json:"enabled"`
+	Mode    string     `json:"mode"`
+	SQLi    bool       `json:"sqli"`
+	XSS     bool       `json:"xss"`
+	Trav    bool       `json:"traversal"`
+	Scanner bool       `json:"scanner"`
+	RCE     bool       `json:"rce"`
+	BadUA   bool       `json:"bad_ua"`
+	EmptyUA bool       `json:"empty_ua"`
+	FakeBot bool       `json:"fake_bot"`
+	Methods bool       `json:"methods"`
+	CDN     bool       `json:"cdn"`
+	CC      spec.WAFCC `json:"cc"`
+	// Before 0.36; upgrade moves them to the rules shared by all websites.
+	OldRegion bool         `json:"region,omitempty"`
+	OldRules  []oldWAFRule `json:"rules,omitempty"`
+}
+
+type oldWAFRule struct {
+	Field   string `json:"field"` // uri | ua
+	Pattern string `json:"pattern"`
+	Note    string `json:"note,omitempty"`
 }
 
 type wafSettings struct {
+	Off       bool                       `json:"off"` // the main switch
 	Sites     map[string]wafSiteSettings `json:"sites"`
+	Defaults  *wafSiteSettings           `json:"defaults,omitempty"` // for websites not set up yet
 	Blacklist []string                   `json:"blacklist"`
 	Whitelist []string                   `json:"whitelist"`
-	Countries []string                   `json:"countries"`
+	UABlack   []string                   `json:"ua_black"`
+	UAWhite   []string                   `json:"ua_white"`
+	URLBlack  []string                   `json:"url_black"`
+	URLWhite  []string                   `json:"url_white"`
+	Words     []string                   `json:"words"`
+	CDNRanges []string                   `json:"cdn_ranges"`
+	Feeds     []string                   `json:"feeds"`
+	Notes     map[string]string          `json:"notes"` // "list|value": why it is there
+	Regions   []spec.WAFRegion           `json:"regions"`
+	Custom    []spec.WAFCustom           `json:"custom"`
+	Limits    []spec.WAFLimit            `json:"limits"`
 	AutoBan   spec.WAFAutoBan            `json:"auto_ban"`
+
+	OldCountries []string `json:"countries,omitempty"` // before 0.36
 }
 
 func defaultWAFSite() wafSiteSettings {
-	return wafSiteSettings{Mode: "block", SQLi: true, XSS: true, Trav: true, Scanner: true, BadUA: true,
-		CC: spec.WAFCC{Rate: 20, Burst: 40}, Rules: []spec.WAFRule{}}
+	return wafSiteSettings{Mode: "block", SQLi: true, XSS: true, Trav: true, Scanner: true, RCE: true, BadUA: true, FakeBot: true, Methods: true,
+		CC: spec.WAFCC{Rate: 20, Burst: 40, Status: 429}}
+}
+
+func (w *wafSettings) siteDefaults() wafSiteSettings {
+	if w.Defaults != nil {
+		return *w.Defaults
+	}
+	return defaultWAFSite()
+}
+
+// lists names every plain list, as in the JSON.
+func (w *wafSettings) lists() map[string]*[]string {
+	return map[string]*[]string{"blacklist": &w.Blacklist, "whitelist": &w.Whitelist, "ua_black": &w.UABlack, "ua_white": &w.UAWhite,
+		"url_black": &w.URLBlack, "url_white": &w.URLWhite, "words": &w.Words, "cdn_ranges": &w.CDNRanges, "feeds": &w.Feeds}
+}
+
+// upgrade turns the settings of 0.35 and older into rules. Their ids only depend on the settings,
+// so loading twice before the first save gives the same rules.
+func (w *wafSettings) upgrade() {
+	ids := []string{}
+	for id := range w.Sites {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	region := spec.WAFRegion{ID: "region1", Mode: "block", Countries: w.OldCountries, Status: 403, Sites: []string{}}
+	for _, id := range ids {
+		x := w.Sites[id]
+		if x.OldRegion {
+			region.Sites = append(region.Sites, id)
+		}
+		for i, r := range x.OldRules {
+			field, op := map[string]string{"uri": "url", "ua": "ua"}[r.Field], "contains"
+			sum := sha256.Sum256([]byte(id + "|" + strconv.Itoa(i)))
+			name := r.Note
+			if name == "" {
+				name = r.Pattern
+			}
+			rule := spec.WAFCustom{ID: hex.EncodeToString(sum[:6]), Name: truncate(name, 100), Enabled: true, Action: "block", Status: 403, Sites: []string{id},
+				Conds: []spec.WAFCond{{Field: field, Op: op, Value: strings.TrimSpace(r.Pattern)}}}
+			known := slices.ContainsFunc(w.Custom, func(x spec.WAFCustom) bool { return x.ID == rule.ID }) // restored twice
+			if !known && rule.Validate() == nil {
+				w.Custom = append(w.Custom, rule)
+			}
+		}
+		x.OldRegion, x.OldRules = false, nil
+		w.Sites[id] = x
+	}
+	if len(w.OldCountries) > 0 {
+		region.Enabled = len(region.Sites) > 0 // chosen countries that no website used stay, turned off
+		if !slices.ContainsFunc(w.Regions, func(x spec.WAFRegion) bool { return x.ID == region.ID }) {
+			w.Regions = append(w.Regions, region)
+		}
+		w.OldCountries = nil
+	}
+}
+
+// forget drops a deleted website. A rule for only that website goes with it: without websites it
+// would apply to all of them.
+func (w *wafSettings) forget(id string) (changed bool) {
+	drop := func(sites []string) ([]string, bool) {
+		if !slices.Contains(sites, id) {
+			return sites, false
+		}
+		changed = true
+		left := slices.DeleteFunc(slices.Clone(sites), func(x string) bool { return x == id })
+		return left, len(left) == 0
+	}
+	w.Regions = slices.DeleteFunc(w.Regions, func(r spec.WAFRegion) bool { _, gone := drop(r.Sites); return gone })
+	w.Custom = slices.DeleteFunc(w.Custom, func(r spec.WAFCustom) bool { _, gone := drop(r.Sites); return gone })
+	w.Limits = slices.DeleteFunc(w.Limits, func(r spec.WAFLimit) bool { _, gone := drop(r.Sites); return gone })
+	for i := range w.Regions {
+		w.Regions[i].Sites, _ = drop(w.Regions[i].Sites)
+	}
+	for i := range w.Custom {
+		w.Custom[i].Sites, _ = drop(w.Custom[i].Sites)
+	}
+	for i := range w.Limits {
+		w.Limits[i].Sites, _ = drop(w.Limits[i].Sites)
+	}
+	if _, ok := w.Sites[id]; ok {
+		delete(w.Sites, id)
+		changed = true
+	}
+	return changed
 }
 
 var wafMu sync.Mutex // serialises read-modify-write of the settings document
+
+func parseWAF(raw string) (*wafSettings, error) {
+	w := &wafSettings{Sites: map[string]wafSiteSettings{}, AutoBan: spec.WAFAutoBan{Threshold: 30, Minutes: 60}}
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), w); err != nil {
+			return nil, err
+		}
+	}
+	if w.Sites == nil {
+		w.Sites = map[string]wafSiteSettings{}
+	}
+	w.upgrade()
+	for _, l := range w.lists() {
+		if *l == nil {
+			*l = []string{}
+		}
+	}
+	if w.Notes == nil {
+		w.Notes = map[string]string{}
+	}
+	if w.Regions == nil {
+		w.Regions = []spec.WAFRegion{}
+	}
+	if w.Custom == nil {
+		w.Custom = []spec.WAFCustom{}
+	}
+	if w.Limits == nil {
+		w.Limits = []spec.WAFLimit{}
+	}
+	return w, nil
+}
 
 func (s *Server) loadWAF(ctx context.Context) (*wafSettings, error) {
 	kv, err := s.store.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	w := &wafSettings{Sites: map[string]wafSiteSettings{}, AutoBan: spec.WAFAutoBan{Threshold: 30, Minutes: 60}}
-	if raw := kv[wafSettingKey]; raw != "" {
-		if err := json.Unmarshal([]byte(raw), w); err != nil {
-			return nil, err
-		}
-	}
-	for _, l := range []*[]string{&w.Blacklist, &w.Whitelist, &w.Countries} {
-		if *l == nil {
-			*l = []string{}
-		}
-	}
-	return w, nil
+	return parseWAF(kv[wafSettingKey])
 }
 
-// wafConfig builds the agent payload from settings and the current websites.
+func (ss wafSiteSettings) site(id, domain string) spec.WAFSite {
+	return spec.WAFSite{ID: id, Domain: domain, Enabled: true, Mode: ss.Mode, SQLi: ss.SQLi, XSS: ss.XSS, Trav: ss.Trav, Scanner: ss.Scanner, RCE: ss.RCE,
+		BadUA: ss.BadUA, EmptyUA: ss.EmptyUA, FakeBot: ss.FakeBot, Methods: ss.Methods, CDN: ss.CDN, CC: ss.CC}
+}
+
+// wafConfig builds the agent payload from settings and the current websites. With the main switch
+// off no website is protected; everything else stays as it is.
 func (s *Server) wafConfig(ctx context.Context, w *wafSettings) (spec.WAFConfig, []string, error) {
 	sites, err := s.store.ListSites(ctx, nil)
 	if err != nil {
 		return spec.WAFConfig{}, nil, err
 	}
-	c := spec.WAFConfig{Blacklist: w.Blacklist, Whitelist: w.Whitelist, Countries: w.Countries, AutoBan: w.AutoBan, Sites: []spec.WAFSite{}}
+	c := spec.WAFConfig{Blacklist: w.Blacklist, Whitelist: w.Whitelist, UABlack: w.UABlack, UAWhite: w.UAWhite, URLBlack: w.URLBlack, URLWhite: w.URLWhite,
+		Words: w.Words, CDNRanges: w.CDNRanges, Feeds: w.Feeds, Regions: w.Regions, Custom: w.Custom, Limits: w.Limits, AutoBan: w.AutoBan, Sites: []spec.WAFSite{}}
 	var domains []string
 	for _, x := range sites {
 		ss, ok := w.Sites[x.ID]
-		if !ok || !ss.Enabled {
+		if !ok || !ss.Enabled || w.Off {
 			continue
 		}
-		c.Sites = append(c.Sites, spec.WAFSite{ID: x.ID, Domain: x.Domain, Enabled: true, Mode: ss.Mode, SQLi: ss.SQLi, XSS: ss.XSS, Trav: ss.Trav,
-			Scanner: ss.Scanner, BadUA: ss.BadUA, Region: ss.Region, CC: ss.CC, Rules: ss.Rules})
+		c.Sites = append(c.Sites, ss.site(x.ID, x.Domain))
 		domains = append(domains, x.Domain)
 	}
 	return c, domains, nil
@@ -136,10 +276,8 @@ func (s *Server) getWAF(w http.ResponseWriter, r *http.Request) {
 	for _, x := range sites {
 		ss, ok := set.Sites[x.ID]
 		if !ok {
-			ss = defaultWAFSite()
-		}
-		if ss.Rules == nil {
-			ss.Rules = []spec.WAFRule{}
+			ss = set.siteDefaults()
+			ss.Enabled = false
 		}
 		rows = append(rows, siteRow{ID: x.ID, Domain: x.Domain, wafSiteSettings: ss})
 	}
@@ -147,8 +285,12 @@ func (s *Server) getWAF(w http.ResponseWriter, r *http.Request) {
 	if data, code, _ := s.agentFS(r.Context(), protocol.ReqWAFGeo, map[string]any{}); code == 0 {
 		geo = data
 	}
-	writeJSON(w, 200, map[string]any{"sites": rows, "blacklist": set.Blacklist, "whitelist": set.Whitelist, "countries": set.Countries,
-		"auto_ban": set.AutoBan, "geo": geo})
+	out := map[string]any{"sites": rows, "enabled": !set.Off, "defaults": set.siteDefaults(), "notes": set.Notes, "regions": set.Regions, "custom": set.Custom,
+		"limits": set.Limits, "auto_ban": set.AutoBan, "geo": geo, "feed_names": spec.WAFFeeds, "ip": s.clientIP(r)}
+	for name, l := range set.lists() {
+		out[name] = *l
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) putWAFSite(w http.ResponseWriter, r *http.Request) {
@@ -161,16 +303,14 @@ func (s *Server) putWAFSite(w http.ResponseWriter, r *http.Request) {
 	if !readJSONLimit(w, r, &in, 256<<10) {
 		return
 	}
+	in.OldRegion, in.OldRules = false, nil
 	site, err := s.store.SiteByID(r.Context(), id)
 	if err != nil {
 		writeErr(w, 404, "website not found")
 		return
 	}
-	if in.Rules == nil {
-		in.Rules = []spec.WAFRule{}
-	}
 	// Validate as the agent will, with this site's identity.
-	if err := (spec.WAFSite{ID: id, Domain: site.Domain, Mode: in.Mode, CC: in.CC, Rules: in.Rules}).Validate(); err != nil {
+	if err := in.site(id, site.Domain).Validate(); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -189,6 +329,42 @@ func (s *Server) putWAFSite(w http.ResponseWriter, r *http.Request) {
 	s.saveWAF(w, r, set, "sync", "WAF for "+site.Domain, "waf.site", site.Domain+": "+state)
 }
 
+// putWAFDefaults stores the protections new websites start with; apply also gives them to every
+// website that has the WAF set up, keeping its switch, mode and CDN setting.
+func (s *Server) putWAFDefaults(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Settings wafSiteSettings `json:"settings"`
+		Apply    bool            `json:"apply"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	d := in.Settings
+	d.Enabled, d.CDN, d.OldRegion, d.OldRules = false, false, false, nil
+	if err := d.site("00000000-0000-4000-8000-000000000000", "example.com").Validate(); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	wafMu.Lock()
+	defer wafMu.Unlock()
+	set, err := s.loadWAF(r.Context())
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	set.Defaults = &d
+	what := "new websites"
+	if in.Apply {
+		what = "all websites"
+		for id, x := range set.Sites {
+			n := d
+			n.Enabled, n.Mode, n.CDN = x.Enabled, x.Mode, x.CDN
+			set.Sites[id] = n
+		}
+	}
+	s.saveWAF(w, r, set, "sync", "WAF protections", "waf.defaults", what)
+}
+
 func cleanList(in []string, upper bool) []string {
 	out := []string{}
 	for _, v := range in {
@@ -203,14 +379,100 @@ func cleanList(in []string, upper bool) []string {
 	return out
 }
 
-func (s *Server) putWAFGlobal(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Blacklist []string        `json:"blacklist"`
-		Whitelist []string        `json:"whitelist"`
-		Countries []string        `json:"countries"`
-		AutoBan   spec.WAFAutoBan `json:"auto_ban"`
+// wafPatch changes parts of the shared settings; what is missing stays as it is, so two people
+// working on different tabs do not undo each other.
+type wafPatch struct {
+	Enabled   *bool             `json:"enabled"`
+	Blacklist *[]string         `json:"blacklist"`
+	Whitelist *[]string         `json:"whitelist"`
+	UABlack   *[]string         `json:"ua_black"`
+	UAWhite   *[]string         `json:"ua_white"`
+	URLBlack  *[]string         `json:"url_black"`
+	URLWhite  *[]string         `json:"url_white"`
+	Words     *[]string         `json:"words"`
+	CDNRanges *[]string         `json:"cdn_ranges"`
+	Feeds     *[]string         `json:"feeds"`
+	Notes     map[string]string `json:"notes"` // added to the saved ones
+	Regions   *[]spec.WAFRegion `json:"regions"`
+	Custom    *[]spec.WAFCustom `json:"custom"`
+	Limits    *[]spec.WAFLimit  `json:"limits"`
+	AutoBan   *spec.WAFAutoBan  `json:"auto_ban"`
+}
+
+const maxWAFNote = 200
+
+func (p wafPatch) apply(set *wafSettings) (changed []string, err error) {
+	if p.Enabled != nil {
+		set.Off = !*p.Enabled
+		changed = append(changed, map[bool]string{true: "on", false: "off"}[*p.Enabled])
 	}
-	if !readJSONLimit(w, r, &in, 2<<20) {
+	lists := set.lists()
+	for name, l := range map[string]*[]string{"blacklist": p.Blacklist, "whitelist": p.Whitelist, "ua_black": p.UABlack, "ua_white": p.UAWhite,
+		"url_black": p.URLBlack, "url_white": p.URLWhite, "words": p.Words, "cdn_ranges": p.CDNRanges, "feeds": p.Feeds} {
+		if l != nil {
+			*lists[name] = cleanList(*l, false)
+			changed = append(changed, name+" "+strconv.Itoa(len(*lists[name])))
+		}
+	}
+	if p.Regions != nil {
+		set.Regions = *p.Regions
+		for i := range set.Regions {
+			set.Regions[i].Countries = cleanList(set.Regions[i].Countries, true)
+		}
+		changed = append(changed, "regions "+strconv.Itoa(len(set.Regions)))
+	}
+	if p.Custom != nil {
+		set.Custom = *p.Custom
+		changed = append(changed, "rules "+strconv.Itoa(len(set.Custom)))
+	}
+	if p.Limits != nil {
+		set.Limits = *p.Limits
+		changed = append(changed, "limits "+strconv.Itoa(len(set.Limits)))
+	}
+	if p.AutoBan != nil {
+		set.AutoBan = *p.AutoBan
+		changed = append(changed, "auto-ban")
+	}
+	for k, v := range p.Notes {
+		v = strings.TrimSpace(v)
+		if utf8.RuneCountInString(v) > maxWAFNote {
+			return nil, errors.New("a note has at most 200 characters")
+		}
+		set.Notes[k] = v
+	}
+	// Notes live as long as their entry.
+	for k, v := range set.Notes {
+		name, value, _ := strings.Cut(k, "|")
+		if l := lists[name]; v == "" || l == nil || !slices.Contains(*l, value) {
+			delete(set.Notes, k)
+		}
+	}
+	slices.Sort(changed)
+	return changed, nil
+}
+
+// ownAddressBlocked keeps the admin's own address off the block list.
+func ownAddressBlocked(ip string, set *wafSettings) bool {
+	return inWAFList(ip, set.Blacklist) && !inWAFList(ip, set.Whitelist)
+}
+
+func inWAFList(ip string, list []string) bool {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	return slices.ContainsFunc(list, func(x string) bool {
+		if from, to, ok := spec.ParseIPRange(x); ok {
+			return from.Is4() == a.Is4() && !a.Less(from) && !to.Less(a)
+		}
+		return ipAllowed(ip, x)
+	})
+}
+
+func (s *Server) putWAFGlobal(w http.ResponseWriter, r *http.Request) {
+	var in wafPatch
+	if !readJSONLimit(w, r, &in, 4<<20) {
 		return
 	}
 	wafMu.Lock()
@@ -220,33 +482,197 @@ func (s *Server) putWAFGlobal(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	set.Blacklist, set.Whitelist, set.Countries, set.AutoBan = cleanList(in.Blacklist, false), cleanList(in.Whitelist, false), cleanList(in.Countries, true), in.AutoBan
-	// Never let the admin's own address end up blocked.
-	if ip := s.clientIP(r); ipAllowed(ip, strings.Join(set.Blacklist, ",")) && !ipAllowed(ip, strings.Join(set.Whitelist, ",")) {
+	changed, err := in.apply(set)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if ip := s.clientIP(r); ownAddressBlocked(ip, set) {
 		writeErr(w, 400, "your own IP address ("+ip+") is in the block list")
 		return
 	}
-	s.saveWAF(w, r, set, "sync", "WAF global settings", "waf.global",
-		"block "+strconv.Itoa(len(set.Blacklist))+", allow "+strconv.Itoa(len(set.Whitelist))+", countries "+strings.Join(set.Countries, ","))
+	s.saveWAF(w, r, set, "sync", "WAF global settings", "waf.global", strings.Join(changed, ", "))
 }
 
-// blockIP adds one address to the block list (from the report screens).
+// wafTest sends harmless attack requests to one website, from the server itself.
+func (s *Server) wafTest(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if !spec.ValidID(in.ID) {
+		writeErr(w, 404, "website not found")
+		return
+	}
+	site, err := s.store.SiteByID(r.Context(), in.ID)
+	if err != nil {
+		writeErr(w, 404, "website not found")
+		return
+	}
+	if data, ok := s.fileCall(w, r, protocol.ReqWAFTest, map[string]any{"domain": site.Domain}); ok {
+		s.audit(r, "waf.test", site.Domain)
+		writeRaw(w, data)
+	}
+}
+
+// --- export, import, reset ---
+
+const wafExportFormat = "kitepanel-waf"
+
+// The file names websites by domain: ids differ between servers.
+type wafFile struct {
+	Format   string            `json:"format"`
+	Version  string            `json:"version"`
+	Domains  map[string]string `json:"domains"` // website id in this file: domain
+	Settings *wafSettings      `json:"settings"`
+}
+
+func (s *Server) exportWAF(w http.ResponseWriter, r *http.Request) {
+	set, err := s.loadWAF(r.Context())
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	sites, err := s.store.ListSites(r.Context(), nil)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	f := wafFile{Format: wafExportFormat, Version: s.version, Domains: map[string]string{}, Settings: set}
+	for _, x := range sites {
+		f.Domains[x.ID] = x.Domain
+	}
+	raw, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	s.audit(r, "waf.export", "")
+	sendFile(w, "kitepanel-waf.json", "application/json", raw)
+}
+
+func (s *Server) importWAF(w http.ResponseWriter, r *http.Request) {
+	var f wafFile
+	if !readJSONLimit(w, r, &f, 4<<20) {
+		return
+	}
+	if f.Format != wafExportFormat || f.Settings == nil {
+		writeErr(w, 422, "this is not a KitePanel WAF export")
+		return
+	}
+	raw, _ := json.Marshal(f.Settings)
+	set, err := parseWAF(string(raw))
+	if err != nil {
+		writeErr(w, 422, "this is not a KitePanel WAF export")
+		return
+	}
+	sites, err := s.store.ListSites(r.Context(), nil)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	here := map[string]string{}
+	for _, x := range sites {
+		here[x.Domain] = x.ID
+	}
+	set.moveSites(func(id string) string { return here[f.Domains[id]] })
+	for id, x := range set.Sites {
+		if err := x.site(id, "example.com").Validate(); err != nil {
+			writeErr(w, 422, err.Error())
+			return
+		}
+	}
+	if d := set.Defaults; d != nil && d.site("00000000-0000-4000-8000-000000000000", "example.com").Validate() != nil {
+		set.Defaults = nil
+	}
+	if _, err := (wafPatch{}).apply(set); err != nil { // drops notes without an entry
+		writeErr(w, 422, err.Error())
+		return
+	}
+	for k, v := range set.Notes {
+		if utf8.RuneCountInString(v) > maxWAFNote {
+			delete(set.Notes, k)
+		}
+	}
+	if ip := s.clientIP(r); ownAddressBlocked(ip, set) {
+		writeErr(w, 400, "your own IP address ("+ip+") is in the block list")
+		return
+	}
+	wafMu.Lock()
+	defer wafMu.Unlock()
+	s.saveWAF(w, r, set, "sync", "WAF import", "waf.import", strconv.Itoa(len(set.Sites))+" websites")
+}
+
+// moveSites renames website ids; a website that is not here ("") is forgotten.
+func (w *wafSettings) moveSites(to func(string) string) {
+	ids := map[string]bool{}
+	for id := range w.Sites {
+		ids[id] = true
+	}
+	note := func(list []string) {
+		for _, id := range list {
+			ids[id] = true
+		}
+	}
+	for _, r := range w.Regions {
+		note(r.Sites)
+	}
+	for _, r := range w.Custom {
+		note(r.Sites)
+	}
+	for _, r := range w.Limits {
+		note(r.Sites)
+	}
+	for id := range ids {
+		if to(id) == "" {
+			w.forget(id)
+		}
+	}
+	rename := func(list []string) []string {
+		out := []string{}
+		for _, id := range list {
+			out = append(out, to(id))
+		}
+		return out
+	}
+	moved := map[string]wafSiteSettings{}
+	for id, x := range w.Sites {
+		moved[to(id)] = x
+	}
+	w.Sites = moved
+	for i := range w.Regions {
+		w.Regions[i].Sites = rename(w.Regions[i].Sites)
+	}
+	for i := range w.Custom {
+		w.Custom[i].Sites = rename(w.Custom[i].Sites)
+	}
+	for i := range w.Limits {
+		w.Limits[i].Sites = rename(w.Limits[i].Sites)
+	}
+}
+
+// resetWAF returns to the settings of a new installation: off everywhere. The history stays.
+func (s *Server) resetWAF(w http.ResponseWriter, r *http.Request) {
+	set, _ := parseWAF("")
+	wafMu.Lock()
+	defer wafMu.Unlock()
+	s.saveWAF(w, r, set, "sync", "WAF reset", "waf.reset", "")
+}
+
+// wafBlockIP adds one address to the block list (from the report screens), or with allow an address
+// or page to the allow list.
 func (s *Server) wafBlockIP(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		IP string `json:"ip"`
+		IP    string `json:"ip"`
+		URL   string `json:"url"`
+		Allow bool   `json:"allow"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
 	in.IP = strings.TrimSpace(in.IP)
-	if !spec.ValidIPOrCIDR(in.IP) {
-		writeErr(w, 400, "invalid IP address")
-		return
-	}
-	if ipAllowed(s.clientIP(r), in.IP) {
-		writeErr(w, 400, "that is your own IP address")
-		return
-	}
 	wafMu.Lock()
 	defer wafMu.Unlock()
 	set, err := s.loadWAF(r.Context())
@@ -254,10 +680,40 @@ func (s *Server) wafBlockIP(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	if !slices.Contains(set.Blacklist, in.IP) {
-		set.Blacklist = append(set.Blacklist, in.IP)
+	add := func(l *[]string, v string) {
+		if !slices.Contains(*l, v) {
+			*l = append(*l, v)
+		}
 	}
-	s.saveWAF(w, r, set, "sync", "WAF: block "+in.IP, "waf.block", in.IP)
+	title, action, target := "WAF: block "+in.IP, "waf.block", in.IP
+	switch {
+	case in.URL != "" && in.Allow:
+		// The page only: what follows "?" is what the WAF looks at.
+		page, _, _ := strings.Cut(in.URL, "?")
+		if p, err := url.PathUnescape(page); err == nil {
+			page = p
+		}
+		if page == "/" {
+			writeErr(w, 400, "allowing / would turn the rules off for the whole website")
+			return
+		}
+		add(&set.URLWhite, page)
+		title, action, target = "WAF: allow "+truncate(page, 100), "waf.allow", page
+	case !spec.ValidIPOrCIDR(in.IP):
+		writeErr(w, 400, "invalid IP address")
+		return
+	case in.Allow:
+		set.Blacklist = slices.DeleteFunc(set.Blacklist, func(x string) bool { return x == in.IP })
+		add(&set.Whitelist, in.IP)
+		title, action = "WAF: allow "+in.IP, "waf.allow"
+	default:
+		if ipAllowed(s.clientIP(r), in.IP) {
+			writeErr(w, 400, "that is your own IP address")
+			return
+		}
+		add(&set.Blacklist, in.IP)
+	}
+	s.saveWAF(w, r, set, "sync", title, action, target)
 }
 
 func (s *Server) wafGeoUpdate(w http.ResponseWriter, r *http.Request) {
@@ -279,6 +735,9 @@ func (s *Server) wafUnban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if data, ok := s.fileCall(w, r, protocol.ReqWAFUnban, map[string]any{"ip": in.IP}); ok {
+		if err := s.store.ReleaseWAFBan(r.Context(), in.IP, time.Now().Unix()); err != nil {
+			slog.Warn("waf bans", "err", err)
+		}
 		s.audit(r, "waf.unban", in.IP)
 		writeRaw(w, data)
 	}
@@ -331,10 +790,9 @@ func (s *Server) forgetWAFSite(ctx context.Context, siteID string) {
 	if err != nil {
 		return
 	}
-	if _, ok := w.Sites[siteID]; !ok {
+	if !w.forget(siteID) {
 		return
 	}
-	delete(w.Sites, siteID)
 	raw, _ := json.Marshal(w)
 	if s.store.SetSettings(ctx, map[string]string{wafSettingKey: string(raw)}) != nil {
 		return
@@ -344,13 +802,15 @@ func (s *Server) forgetWAFSite(ctx context.Context, siteID string) {
 	}
 }
 
-// resyncWAF re-renders the WAF once per panel version, so fixes to its nginx files
-// reach servers that were configured earlier. Only when the WAF has been set up.
+// resyncWAF re-renders the WAF once per panel and agent version, so fixes to its nginx files
+// reach servers that were configured earlier: the agent updates itself a moment after the panel.
+// Only when the WAF has been set up.
 func (s *Server) resyncWAF(ctx context.Context) {
 	wafMu.Lock()
 	defer wafMu.Unlock()
 	kv, err := s.store.Settings(ctx)
-	if err != nil || kv[wafSyncedKey] == s.version {
+	version := s.version + "/" + s.localAgentVersion(ctx)
+	if err != nil || kv[wafSyncedKey] == version {
 		return
 	}
 	if kv[wafSettingKey] != "" {
@@ -359,7 +819,7 @@ func (s *Server) resyncWAF(ctx context.Context) {
 			return
 		}
 	}
-	_ = s.store.SetSettings(ctx, map[string]string{wafSyncedKey: s.version})
+	_ = s.store.SetSettings(ctx, map[string]string{wafSyncedKey: version})
 }
 
 // The country database (DB-IP Lite) is published monthly. It is downloaded as soon as
