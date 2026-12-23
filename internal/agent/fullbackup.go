@@ -800,6 +800,7 @@ func (e *Executor) reloadAfterRestore(ctx context.Context, warnings *[]string) {
 	}
 	_ = e.cmd(ctx, "systemctl", "daemon-reload")
 	try([]string{"nginx", "-t"}, []string{"systemctl", "reload-or-restart", "nginx"})
+	e.dropOrphanPools()
 	pools, _ := filepath.Glob("/etc/php/*/fpm/pool.d/kp-*.conf")
 	seen := map[string]bool{}
 	for _, p := range pools {

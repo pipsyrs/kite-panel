@@ -20,8 +20,8 @@ import (
 )
 
 // Roundcube webmail for the mail server's mailboxes. Its files come from the official release
-// on GitHub (checked against the SHA-256 GitHub publishes for the asset); it runs in the
-// database tools' PHP pool (kptools) and is published on their port under the secret path.
+// on GitHub (checked against the SHA-256 GitHub publishes for the asset); it runs in its
+// own PHP pool (kpmail) and is published on the database tools' port under the secret path.
 
 const (
 	rcDir      = "/opt/kitepanel/apps/roundcube"
@@ -74,11 +74,11 @@ func (e *Executor) roundcubeStep(ctx context.Context, action string) error {
 		if len(cfg) == 0 {
 			return nil // published later with the database tools
 		}
-		if err := e.writeToolsFile(rcConfig, cfg); err != nil {
+		if err := e.writeMailFile(rcConfig, cfg); err != nil {
 			return err
 		}
 		// An update may change the tables: update them with the PHP the tools run on.
-		if pools, _ := filepath.Glob("/etc/php/*/fpm/pool.d/kp-tools.conf"); len(pools) == 1 && fileExists(rcDB) {
+		if pools, _ := filepath.Glob(mailPool("*")); len(pools) == 1 && fileExists(rcDB) {
 			return e.updateRCDB(ctx, strings.Split(pools[0], "/")[3])
 		}
 		return nil
@@ -180,19 +180,20 @@ func (e *Executor) syncRoundcube(ctx context.Context, php string) error {
 			return fmt.Errorf("Roundcube needs the PHP %s extensions %s: add them in the App Store (PHP, Manage)", php, strings.Join(missing, ", "))
 		}
 	}
-	for _, d := range []string{rcData, rcData + "/temp", rcData + "/logs"} {
-		if err := e.mkdirOwned(d, 0o700, toolsUser); err != nil {
-			return err
-		}
+	if err := e.moveWebmail(ctx); err != nil {
+		return err
+	}
+	if err := e.appUser(ctx, webmailUser, rcData, "temp", "logs", "sessions"); err != nil {
+		return err
 	}
 	key, err := e.desKey()
 	if err != nil {
 		return err
 	}
-	if err := e.writeToolsFile(rcConfig, []byte(renderRCConfig(key))); err != nil {
+	if err := e.writeMailFile(rcConfig, []byte(renderRCConfig(key))); err != nil {
 		return err
 	}
-	cred, err := userCred(toolsUser)
+	cred, err := userCred(webmailUser)
 	if err != nil && !e.DryRun {
 		return err
 	}
@@ -204,13 +205,31 @@ func (e *Executor) syncRoundcube(ctx context.Context, php string) error {
 			_ = os.Remove(rcDB)
 			return errors.New("could not create the webmail database (see log)")
 		}
+	} else if err := e.updateRCDB(ctx, php); err != nil {
+		return err
+	}
+	return e.applyFPM(ctx, php, mailPool(php), []byte(RenderMailPool(nginxUser())), "reload-or-restart")
+}
+
+// moveWebmail hands the data of a webmail that ran as phpMyAdmin's user (before 0.38) to its own.
+func (e *Executor) moveWebmail(ctx context.Context) error {
+	fi, err := os.Lstat(rcData)
+	if err != nil || !fi.IsDir() {
+		return nil // new
+	}
+	uid, _, err := lookupIDs(toolsUser)
+	if err != nil || fi.Sys().(*syscall.Stat_t).Uid != uint32(uid) {
 		return nil
 	}
-	return e.updateRCDB(ctx, php)
+	if err := e.appUser(ctx, webmailUser, rcData); err != nil {
+		return err
+	}
+	// -P and -h: links are changed themselves, never what they point to.
+	return e.cmd(ctx, "chown", "-R", "-P", "-h", webmailUser+":"+webmailUser, rcData)
 }
 
 func (e *Executor) updateRCDB(ctx context.Context, php string) error {
-	cred, err := userCred(toolsUser)
+	cred, err := userCred(webmailUser)
 	if err != nil && !e.DryRun {
 		return err
 	}
@@ -223,7 +242,7 @@ func (e *Executor) updateRCDB(ctx context.Context, php string) error {
 }
 
 // desKey returns Roundcube's encryption key, made once and kept with its data. Its folder
-// belongs to kptools, so it is read and written below the root-owned tools folder, never
+// belongs to kpmail, so it is read and written below the root-owned tools folder, never
 // through a link.
 func (e *Executor) desKey() (string, error) {
 	key := rand.Text()[:24] // 26 base32 characters
@@ -256,13 +275,13 @@ func (e *Executor) desKey() (string, error) {
 	return key, nil
 }
 
-// writeToolsFile writes a root-owned file the tools' PHP user may read (0640 root:kptools).
-func (e *Executor) writeToolsFile(p string, data []byte) error {
+// writeMailFile writes a root-owned file the webmail's PHP user may read (0640 root:kpmail).
+func (e *Executor) writeMailFile(p string, data []byte) error {
 	e.Log(fmt.Sprintf("write %s (%d bytes)", p, len(data)))
 	if e.DryRun {
 		return nil
 	}
-	_, gid, err := lookupIDs(toolsUser)
+	_, gid, err := lookupIDs(webmailUser)
 	if err != nil {
 		return err
 	}
@@ -302,5 +321,5 @@ func webmailVhost(t spec.DBTools) string {
             fastcgi_read_timeout 300s;
         }
     }
-`, t.Secret, rcDir, pmaSock)
+`, t.Secret, rcDir, mailSock)
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/fcgi"
 	"os"
 	"os/exec"
+	"os/user"
 	"strings"
 	"testing"
 	"time"
@@ -137,5 +138,44 @@ http {
 		if code != c.code || (c.want != "" && body != c.want) {
 			t.Errorf("%s: %d %q, want %d %q", c.path, code, body, c.code, c.want)
 		}
+	}
+}
+
+func TestDropOrphanPools(t *testing.T) {
+	if _, err := user.Lookup(toolsUser); err == nil {
+		t.Skip("this machine has the tools user")
+	}
+	old := poolGlob
+	dir := t.TempDir()
+	poolGlob = dir + "/"
+	t.Cleanup(func() { poolGlob = old })
+	for _, n := range []string{"kp-tools.conf", "kp-mail.conf", "kp-a.com.conf"} {
+		_ = os.WriteFile(dir+"/"+n, nil, 0o644)
+	}
+	(&Executor{Log: func(string) {}}).dropOrphanPools()
+	left, _ := os.ReadDir(dir)
+	if len(left) != 1 || left[0].Name() != "kp-a.com.conf" {
+		t.Fatal(left)
+	}
+}
+
+// phpMyAdmin and the webmail must not reach each other's sessions.
+func TestToolPoolsApart(t *testing.T) {
+	pma, mail := RenderToolsPool("www-data"), RenderMailPool("www-data")
+	for _, l := range []string{"user = kptools", "listen = " + pmaSock, "open_basedir] = " + pmaDir + "/:" + pmaData + "/\n", "save_path] = " + pmaData + "/sessions"} {
+		if !strings.Contains(pma, l) {
+			t.Errorf("phpMyAdmin's pool lacks %q", l)
+		}
+	}
+	for _, l := range []string{"[kp-mail]", "user = kpmail", "listen = " + mailSock, "open_basedir] = " + rcDir + "/:" + rcData + "/\n", "save_path] = " + rcData + "/sessions", "tmp_dir] = " + rcData + "/temp"} {
+		if !strings.Contains(mail, l) {
+			t.Errorf("the webmail's pool lacks %q", l)
+		}
+	}
+	if strings.Contains(mail, "phpmyadmin") || strings.Contains(pma, "roundcube") {
+		t.Error("the pools share folders")
+	}
+	if v := webmailVhost(spec.DBTools{Secret: "x"}); !strings.Contains(v, mailSock) || strings.Contains(v, pmaSock) {
+		t.Error("the webmail does not run in its own pool")
 	}
 }

@@ -290,6 +290,7 @@ func TestFPMPoolsHaveNoHashComments(t *testing.T) {
 	for name, conf := range map[string]string{
 		"site":  RenderFPMPool(s, DefaultSitePaths(s.Domain), "www-data"),
 		"tools": RenderToolsPool("www-data"),
+		"mail":  RenderMailPool("www-data"),
 	} {
 		for _, l := range strings.Split(conf, "\n") {
 			if strings.HasPrefix(strings.TrimSpace(l), "#") {
