@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -55,6 +56,7 @@ func main() {
 		}
 		fmt.Println("enrolled; credentials saved to", *cfgPath)
 	case "run":
+		debug.SetGCPercent(50) // a steady small program: less memory for a little more CPU
 		fs := flag.NewFlagSet("run", flag.ExitOnError)
 		cfgPath := fs.String("config", defConfig, "config file")
 		dry := fs.Bool("dry-run", envBool("KITE_AGENT_DRY_RUN"), "log recipe commands instead of executing them")

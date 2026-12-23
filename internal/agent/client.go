@@ -78,6 +78,9 @@ func New(cfg *Config, version string, dryRun bool) *Agent {
 	return a
 }
 
+// maxBackoff is short because the panel runs on the same server.
+const maxBackoff = 10 * time.Second
+
 // Run connects to the controller and reconnects with backoff until ctx ends.
 func (a *Agent) Run(ctx context.Context) {
 	if !a.dryRun {
@@ -94,7 +97,7 @@ func (a *Agent) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if time.Since(start) > time.Minute {
+		if time.Since(start) > maxBackoff {
 			backoff = time.Second
 		}
 		slog.Warn("disconnected from controller", "err", err, "retry_in", backoff)
@@ -103,7 +106,7 @@ func (a *Agent) Run(ctx context.Context) {
 			return
 		case <-time.After(backoff):
 		}
-		backoff = min(backoff*2, time.Minute)
+		backoff = min(backoff*2, maxBackoff)
 	}
 }
 

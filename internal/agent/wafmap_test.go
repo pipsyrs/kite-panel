@@ -75,9 +75,12 @@ func TestGeoReservedIsUnknown(t *testing.T) {
 	old := geoDB
 	defer func() { geoDB = old }()
 	geoDB = &geoIndex{loaded: true}
-	_, _ = parseGeo([]byte("5.0.0.0,5.255.255.255,DE\n127.0.0.0,127.255.255.255,ZZ\n"), func(r geoRange) { geoDB.ranges = append(geoDB.ranges, r) })
-	if cc := geoDB.country("5.9.10.11"); cc != "DE" {
-		t.Errorf("5.9.10.11 → %q", cc)
+	_, _ = parseGeo([]byte("5.0.0.0,5.255.255.255,DE\n127.0.0.0,127.255.255.255,ZZ\n2001:db8::,2001:db8:0:ffff:ffff:ffff:ffff:ffff,FR\n"), geoDB.add)
+	for ip, want := range map[string]string{"5.9.10.11": "DE", "5.0.0.0": "DE", "5.255.255.255": "DE", "::ffff:5.1.1.1": "DE", "4.255.255.255": "", "6.0.0.0": "",
+		"2001:db8::1": "FR", "2001:db8:0:ffff:ffff:ffff:ffff:ffff": "FR", "2001:db8:1::": "", "::1": ""} {
+		if cc := geoDB.country(ip); cc != want {
+			t.Errorf("%s → %q, want %q", ip, cc, want)
+		}
 	}
 	if cc := geoDB.country("127.0.0.1"); cc != "" {
 		t.Errorf("reserved range → %q, want none", cc)
