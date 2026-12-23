@@ -82,7 +82,9 @@ SHA-256 checks, end-of-life dates and optional automatic security updates.
 ## Update
 
 Click the version number in the panel, then **Check for updates**. Updates are signed and checked before
-they are installed. Use **Roll back** to return to the previous version.
+they are installed. Use **Roll back** to return to the previous version. If the database cannot be updated, the
+panel returns to the previous version by itself. From 0.27 or older, run the installer again instead; see the
+[upgrade notes](docs/UPGRADE.md).
 
 ## Locked out or panel down?
 
@@ -105,6 +107,7 @@ Log in with SSH and run `sudo kitepanel` (short: `sudo kp`) for a menu, or use a
 | `update [X.Y.Z]` | updates or repairs the panel; your data is kept |
 | `rollback` | returns to the version before the last update |
 | `restore FILE` | restores panel data from a panel or full server backup |
+| `rotate-key` | encrypts all stored passwords and tokens with a new key |
 
 Put `KP_YES=1` after `sudo` to skip the confirmation questions. If the command is missing (older installs):
 
@@ -152,6 +155,7 @@ You need Go 1.26+ and Node.js 22+. Built with Go, SQLite, React, Vite and Tailwi
 | `make dev-server` | real test server in a local Ubuntu container (needs Docker); prints the URL and login |
 | `make dev-server-update` | reinstalls your current code there and keeps the data |
 | `make dev-server-down` | removes that server and its data |
+| `node scripts/upgrade-test.mjs 0.33.0` | updates a server with an old version to your current code (after `make dev-tarball`) |
 
 The test server uses 127.0.0.1 ports 34000 (panel), 8080 and 8443 (websites) and 8888 (database tools).
 To open a test website, add `127.0.0.1 test.local` to `/etc/hosts`. Let's Encrypt does not work there, and
@@ -192,7 +196,8 @@ the container is `--privileged`, so use it only for local testing. More actions:
    scripts/sign-release.sh release-key.pem dist/kitepanel_linux_*.tar.gz
    ```
 
-4. Create a GitHub release tagged `v<version>` and upload `dist/*.tar.gz`, `*.sig` and `*.sha256`.
+4. Create a GitHub release tagged `v<version>` and upload `dist/*.tar.gz`, `*.sig`, `*.sha256`
+   and `kitepanel_sbom.cdx.json` (what is inside). The same commit, Go and Node.js version give the same files.
 
 </details>
 
@@ -213,6 +218,9 @@ the container is `--privileged`, so use it only for local testing. More actions:
 </details>
 
 ## More
+
+**Guides:** [User guide](docs/USER-GUIDE.md) · [Panduan (Bahasa Indonesia)](docs/PANDUAN.md) ·
+[Admin guide](docs/ADMIN-GUIDE.md) · [Upgrade notes](docs/UPGRADE.md) · [Logs API](docs/LOGS-API.md)
 
 [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md) · [Report a security problem](SECURITY.md) · [MIT License](LICENSE)
 

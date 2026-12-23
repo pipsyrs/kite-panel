@@ -97,7 +97,11 @@
 - SFTP as an off-site backup target
 - phpMyAdmin single sign-on from the panel
 - Nginx snippets per website as a separate include
-- Security Center: risk checks with repair, malware scanner for the whole server with quarantine, website weaknesses (v0.37)
+
+## Done - v0.34 – v0.38
+- Database restores as the database's own user (v0.34); dashboard overview, monitoring history and restart button (v0.35)
+- WAF with ten tabs (v0.36); Security Center: risk checks with repair, malware scanner for the whole server with quarantine, website weaknesses (v0.37)
+- Freeze for 1.0 (v0.38): webmail apart from phpMyAdmin, safe database updates, key rotation, reproducible releases with an SBOM, upgrade tests, guides
 
 ## Planned - v1.0
 See [V1-PLAN.md](V1-PLAN.md).
