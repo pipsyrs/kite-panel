@@ -47,8 +47,7 @@ func TestUpgradeToUUID(t *testing.T) {
 		if strings.HasPrefix(filepath.Base(f), "006") {
 			break
 		}
-		body, _ := migrations.ReadFile(f)
-		if err := old.runMigration(ctx, f, string(body)); err != nil {
+		if err := old.runMigrations(ctx, migrations, []string{f}); err != nil {
 			t.Fatal(err)
 		}
 	}

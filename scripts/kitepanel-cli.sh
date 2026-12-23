@@ -186,6 +186,7 @@ Repair
   kitepanel rollback               go back to the version before the last update
   kitepanel update [X.Y.Z]         reinstall/update with the installer (data is kept)
   kitepanel restore <file>         restore a panel backup
+  kitepanel rotate-key             encrypt stored passwords and tokens with a new key
   kitepanel version                panel and agent versions
 
 Set KP_YES=1 to skip the confirmation questions.
@@ -228,7 +229,7 @@ run() {
   case "$cmd" in
     help|-h|--help) usage; return ;;
     ''|info|status|start|stop|restart|logs|users|reset-password|2fa-off|enable-user|entrance|ip-allow-off) ;;
-    recaptcha-off|port|rollback|update|reinstall|repair|restore|version) ;;
+    recaptcha-off|port|rollback|update|reinstall|repair|restore|rotate-key|version) ;;
     *) printf '%serror:%s unknown command "%s"\n\n' "$c_err" "$c_off" "$cmd" >&2; usage >&2; return 2 ;;
   esac
   need_root "$cmd"
@@ -255,6 +256,13 @@ run() {
     recaptcha-off) panel recaptcha-off ;;
     port) cmd_port "$@" ;;
     rollback) cmd_rollback ;;
+    rotate-key)
+      confirm "Stop the panel for a moment and change its encryption key?" || return 1
+      local rc
+      systemctl stop kitepanel
+      panel rotate-key; rc=$?
+      restart_panel
+      return $rc ;;
     update|reinstall|repair) cmd_update "$@" ;;
     restore)
       [ -n "${1:-}" ] || die "usage: kitepanel restore <panel backup file>"

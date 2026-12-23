@@ -26,6 +26,7 @@ import (
 	"github.com/kitepanel/kitepanel/internal/secure"
 	"github.com/kitepanel/kitepanel/internal/store"
 	"github.com/kitepanel/kitepanel/internal/tlsutil"
+	"github.com/kitepanel/kitepanel/internal/updater"
 	"github.com/kitepanel/kitepanel/web"
 )
 
@@ -57,6 +58,7 @@ Recovery (work without the web panel; run as the panel user, or use the "kitepan
   kitepanel ip-allow-off [flags]            clear the IP allow-list
   kitepanel 2fa-off <user> [flags]          turn off two-factor sign-in for a user
   kitepanel enable-user <user> [flags]      re-activate a disabled user
+  kitepanel rotate-key [flags]              encrypt stored secrets with a new key (stop the panel first)
 
 Run "kitepanel serve -h" for flags. Flags can also be set with KITEPANEL_* environment variables.
 `
@@ -92,6 +94,8 @@ func main() {
 		err = twoFAOff(args)
 	case "enable-user":
 		err = enableUser(args)
+	case "rotate-key":
+		err = rotateKey(args)
 	case "version":
 		fmt.Println(Version)
 	default:
@@ -111,11 +115,17 @@ func serve(args []string) error {
 		return err
 	}
 	st, err := store.Open(cfg.DataDir)
+	if errors.Is(err, store.ErrMigration) {
+		// The database is unchanged: go back to the version before this update.
+		if rerr := updater.New("", Version).Rollback(); rerr == nil {
+			return fmt.Errorf("%w (went back to the previous version of the panel)", err)
+		}
+	}
 	if err != nil {
 		return err
 	}
 	defer st.Close()
-	sealer, err := secure.LoadSealer(cfg.DataDir)
+	sealer, err := loadSealer(st, cfg.DataDir)
 	if err != nil {
 		return err
 	}
@@ -293,7 +303,7 @@ func recaptchaOff(args []string) error {
 	}
 	val := "" // unreadable settings are removed
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, "secret.key")); err == nil {
-		if sealer, err := secure.LoadSealer(cfg.DataDir); err == nil {
+		if sealer, err := loadSealer(st, cfg.DataDir); err == nil {
 			if plain, err := sealer.Open(kv[key]); err == nil {
 				var c map[string]any
 				if json.Unmarshal([]byte(plain), &c) == nil {

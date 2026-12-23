@@ -34,11 +34,16 @@ func Equal(a, b string) bool {
 }
 
 // Sealer encrypts small secrets (e.g. TOTP seeds) at rest.
-type Sealer struct{ aead cipher.AEAD }
+type Sealer struct {
+	aead cipher.AEAD
+	id   string
+}
+
+const keyFile = "secret.key"
 
 // LoadSealer reads or creates a 32-byte key file with 0600 permissions.
 func LoadSealer(dir string) (*Sealer, error) {
-	path := filepath.Join(dir, "secret.key")
+	path := filepath.Join(dir, keyFile)
 	key, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		key = make([]byte, 32)
@@ -51,6 +56,10 @@ func LoadSealer(dir string) (*Sealer, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	return newSealer(key)
+}
+
+func newSealer(key []byte) (*Sealer, error) {
 	if len(key) != 32 {
 		return nil, errors.New("secret.key must be 32 bytes")
 	}
@@ -62,7 +71,44 @@ func LoadSealer(dir string) (*Sealer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Sealer{aead: aead}, nil
+	return &Sealer{aead: aead, id: Hash("kitepanel-key:" + string(key))[:16]}, nil
+}
+
+// ID names the key without giving it away.
+func (s *Sealer) ID() string { return s.id }
+
+// NextSealer writes a new key beside the current one. It is not used until UseNext.
+func NextSealer(dir string) (*Sealer, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, keyFile+".new"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	_, err = f.Write(key)
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return nil, err
+	}
+	return newSealer(key)
+}
+
+// UseNext makes the key written by NextSealer the current one if it has this ID: the database
+// names the key its values were encrypted with, so a rotation that was cut off is finished.
+func UseNext(dir, id string) error {
+	next := filepath.Join(dir, keyFile+".new")
+	key, err := os.ReadFile(next)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if s, err := newSealer(key); err != nil || s.id != id {
+		return os.Remove(next) // the database was not changed yet
+	}
+	return os.Rename(next, filepath.Join(dir, keyFile))
 }
 
 func (s *Sealer) Seal(plain string) string {
