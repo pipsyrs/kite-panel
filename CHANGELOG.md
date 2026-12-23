@@ -9,6 +9,14 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.37.2] - 2026-12-23
+
+### Changed
+- ClamAV can be installed and used with 700 MB of free memory when there is enough swap (1.7 GB together). Scans then take longer.
+
+### Fixed
+- A scan said ClamAV was used although it was ended early because memory ran out.
+
 ## [0.37.1] - 2026-12-23
 
 ### Added
