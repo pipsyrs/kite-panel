@@ -218,10 +218,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := s.store.UserByName(r.Context(), in.Username)
+	valid := false // unknown and disabled users take as long as everyone else
 	if err != nil {
 		auth.VerifyDummy(in.Password)
+	} else {
+		valid = auth.VerifyPassword(in.Password, u.PasswordHash) && !u.Disabled
 	}
-	if err != nil || u.Disabled || !auth.VerifyPassword(in.Password, u.PasswordHash) {
+	if !valid {
 		s.loginIP.Fail(ip)
 		s.loginUser.Fail(userKey)
 		s.captchaIP.Fail(ip)

@@ -105,45 +105,62 @@ func parseGeo(raw []byte, fn func(geoRange)) (int, error) {
 
 var geoDB = &geoIndex{}
 
+// geoIndex holds ~700k ranges for the live attack map, so they are packed: 10 bytes for an
+// IPv4 range and 34 for an IPv6 range.
 type geoIndex struct {
 	sync.Mutex
 	loaded bool
-	ranges []geoRange // sorted by start
+	v4     []geoRow[[4]byte] // both sorted by start
+	v6     []geoRow[[16]byte]
+}
+
+type geoRow[A any] struct {
+	start, end A
+	cc         [2]byte
 }
 
 func (g *geoIndex) reset() {
 	g.Lock()
-	g.loaded, g.ranges = false, nil
+	g.loaded, g.v4, g.v6 = false, nil, nil
 	g.Unlock()
+}
+
+func (g *geoIndex) add(r geoRange) {
+	cc := [2]byte{r.cc[0], r.cc[1]}
+	if r.start.Is4() {
+		g.v4 = append(g.v4, geoRow[[4]byte]{r.start.As4(), r.end.As4(), cc})
+	} else {
+		g.v6 = append(g.v6, geoRow[[16]byte]{r.start.As16(), r.end.As16(), cc})
+	}
 }
 
 func (g *geoIndex) load() bool {
 	g.Lock()
 	defer g.Unlock()
-	if g.loaded {
-		return len(g.ranges) > 0
-	}
-	g.loaded = true
-	raw, err := os.ReadFile(geoPath())
-	if err != nil {
-		return false
-	}
-	// ~700k ranges: size the slice once and share the country strings, then hand the
-	// parsing garbage back to the OS (the live attack map keeps this index loaded).
-	g.ranges = make([]geoRange, 0, bytes.Count(raw, []byte{'\n'})+1)
-	codes := map[string]string{}
-	_, _ = parseGeo(raw, func(r geoRange) {
-		cc, ok := codes[r.cc]
-		if !ok {
-			cc = strings.Clone(r.cc)
-			codes[cc] = cc
+	if !g.loaded {
+		g.loaded = true
+		raw, err := os.ReadFile(geoPath())
+		if err != nil {
+			return false
 		}
-		r.cc = cc
-		g.ranges = append(g.ranges, r)
-	})
-	sort.Slice(g.ranges, func(i, j int) bool { return g.ranges[i].start.Less(g.ranges[j].start) })
-	debug.FreeOSMemory()
-	return len(g.ranges) > 0
+		_, _ = parseGeo(raw, g.add)
+		g.v4, g.v6 = slices.Clip(slices.Clone(g.v4)), slices.Clip(slices.Clone(g.v6))
+		slices.SortFunc(g.v4, func(a, b geoRow[[4]byte]) int { return bytes.Compare(a.start[:], b.start[:]) })
+		slices.SortFunc(g.v6, func(a, b geoRow[[16]byte]) int { return bytes.Compare(a.start[:], b.start[:]) })
+		raw = nil
+		debug.FreeOSMemory() // the file and what was left over from reading it
+	}
+	return len(g.v4)+len(g.v6) > 0
+}
+
+// each calls fn for every range.
+func (g *geoIndex) each(fn func(geoRange)) {
+	for _, r := range g.v4 {
+		fn(geoRange{netip.AddrFrom4(r.start), netip.AddrFrom4(r.end), string(r.cc[:])})
+	}
+	for _, r := range g.v6 {
+		fn(geoRange{netip.AddrFrom16(r.start), netip.AddrFrom16(r.end), string(r.cc[:])})
+	}
 }
 
 func (g *geoIndex) country(ip string) string {
@@ -152,11 +169,24 @@ func (g *geoIndex) country(ip string) string {
 		return ""
 	}
 	a = a.Unmap()
-	i := sort.Search(len(g.ranges), func(i int) bool { return a.Less(g.ranges[i].start) }) - 1
-	if i >= 0 && !g.ranges[i].end.Less(a) && g.ranges[i].cc != "ZZ" { // ZZ: reserved and private ranges
-		return g.ranges[i].cc
+	g.Lock()
+	defer g.Unlock()
+	var cc string
+	if a.Is4() {
+		x := a.As4()
+		if i := sort.Search(len(g.v4), func(i int) bool { return bytes.Compare(x[:], g.v4[i].start[:]) < 0 }) - 1; i >= 0 && bytes.Compare(g.v4[i].end[:], x[:]) >= 0 {
+			cc = string(g.v4[i].cc[:])
+		}
+	} else {
+		x := a.As16()
+		if i := sort.Search(len(g.v6), func(i int) bool { return bytes.Compare(x[:], g.v6[i].start[:]) < 0 }) - 1; i >= 0 && bytes.Compare(g.v6[i].end[:], x[:]) >= 0 {
+			cc = string(g.v6[i].cc[:])
+		}
 	}
-	return ""
+	if cc == "ZZ" { // reserved and private ranges
+		return ""
+	}
+	return cc
 }
 
 // Addresses without a country: never "another country" for a rule that allows only some.
@@ -179,13 +209,13 @@ func geoBlockConf(countries []string) (string, error) {
 	for _, p := range geoPrivate {
 		b.WriteString(p + " \"\";\n")
 	}
-	for _, r := range geoDB.ranges {
+	geoDB.each(func(r geoRange) {
 		if slices.Contains(countries, r.cc) {
 			for _, p := range rangePrefixes(r.start, r.end) {
 				fmt.Fprintf(&b, "%s %s;\n", p, r.cc)
 			}
 		}
-	}
+	})
 	return b.String(), nil
 }
 

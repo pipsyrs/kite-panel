@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/base32"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,5 +49,22 @@ func TestPermissions(t *testing.T) {
 	}
 	if AllSites(RoleDeveloper) || !AllSites(RoleAdmin) {
 		t.Fatal("site scope wrong")
+	}
+}
+
+// The hash checked for unknown users costs the same as a real one and accepts nothing.
+func TestDummyHash(t *testing.T) {
+	real, err := HashPassword("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := strings.Split(real, "$"), strings.Split(dummyHash, "$")
+	if a[3] != b[3] || len(a[4]) != len(b[4]) || len(a[5]) != len(b[5]) {
+		t.Errorf("%s does not cost what %s does", dummyHash, real)
+	}
+	for _, pw := range []string{"", "a", "kitepanel-timing-equaliser"} {
+		if VerifyPassword(pw, dummyHash) {
+			t.Errorf("%q accepted", pw)
+		}
 	}
 }
