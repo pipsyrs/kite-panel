@@ -2,7 +2,6 @@ package spec
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -55,14 +54,4 @@ func (s *Site) validateWeb() error {
 		return errors.New("the web server config must be UTF-8 text of at most 64 KB")
 	}
 	return nil
-}
-
-// WebServerIDs lists every choice, nginx first.
-func WebServerIDs() []string {
-	ids := []string{}
-	for id := range WebServers {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	return append([]string{WebNginx}, ids...)
 }

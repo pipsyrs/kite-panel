@@ -164,7 +164,7 @@ function UserMenu() {
         className="flex h-9 items-center gap-2 rounded-lg pr-2 pl-1 hover:bg-surface-2"
       >
         <span className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-on-primary uppercase">{me.user.username[0]}</span>
-        <span className="hidden text-left leading-tight md:block">
+        <span className="hidden text-left leading-tight xl:block">
           <span className="block text-[13px] font-medium">{me.user.username}</span>
           <span className="block text-[11px] text-subtle capitalize">{t(me.user.role)}</span>
         </span>
@@ -182,7 +182,7 @@ function UserMenu() {
           >
             <UserCircle className="size-4 text-muted" /> {t('Profile & security')}
           </button>
-          <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:hidden">
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 xl:hidden">
             <span className="text-[13px]">{t('Theme')}</span>
             <ThemeMenu />
           </div>
@@ -312,7 +312,7 @@ export function AppLayout() {
           <CleanMenu />
           <RestartMenu />
           <LanguageToggle />
-          <div className="hidden sm:block">
+          <div className="hidden xl:block">
             <ThemeMenu />
           </div>
           <UserMenu />

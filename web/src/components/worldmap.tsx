@@ -52,8 +52,6 @@ export function countryPoint(cc: string): [number, number] | null {
   return p ? project(p[0], p[1]) : null
 }
 
-export const mapSize = { w: map.w, h: map.h }
-
 export function flag(cc: string) {
   return /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : ''
 }

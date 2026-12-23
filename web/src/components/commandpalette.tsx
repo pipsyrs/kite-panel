@@ -44,12 +44,12 @@ export function CommandPalette() {
         type="button"
         onClick={() => setOpen(true)}
         aria-keyshortcuts="Control+K Meta+K"
-        className="flex h-9 items-center gap-2 rounded-lg border border-border bg-surface-2 px-2.5 text-[13px] text-subtle transition-colors hover:text-fg sm:w-56"
+        className="flex h-9 items-center gap-2 rounded-lg border border-border bg-surface-2 px-2.5 text-[13px] text-subtle transition-colors hover:text-fg sm:w-40 xl:w-56"
       >
         <Search className="size-4 shrink-0" aria-hidden />
         <span className="hidden flex-1 text-left sm:inline">{t('Search…')}</span>
         <span className="sr-only sm:hidden">{t('Search')}</span>
-        <kbd className="hidden rounded border border-border bg-surface px-1.5 font-sans text-[11px] sm:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+        <kbd className="hidden rounded border whitespace-nowrap border-border bg-surface px-1.5 font-sans text-[11px] sm:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
       </button>
       {open && <Palette onClose={() => setOpen(false)} />}
     </>
