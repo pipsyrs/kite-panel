@@ -29,6 +29,7 @@ const Docker = lazy(() => import('./pages/Docker'))
 const Security = lazy(() => import('./pages/Security'))
 const Waf = lazy(() => import('./pages/Waf'))
 const Monitoring = lazy(() => import('./pages/Monitoring'))
+const Health = lazy(() => import('./pages/Health'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -77,6 +78,9 @@ export default function App() {
                   <Route path="apps" element={<AppStore />} />
                   <Route path="jobs" element={<Jobs />} />
                   <Route path="monitoring" element={<Monitoring />} />
+                  <Route path="alerts" element={<Health view="alerts" />} />
+                  <Route path="uptime" element={<Health view="uptime" />} />
+                  <Route path="processes" element={<RequirePerm perm="logs.server"><Health view="processes" /></RequirePerm>} />
                   <Route path="profile" element={<Profile />} />
                   <Route path="users" element={<RequirePerm perm="users.manage"><Users /></RequirePerm>} />
                   <Route path="settings" element={<RequirePerm perm="settings.manage"><Settings /></RequirePerm>} />

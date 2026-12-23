@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
 import { ImageUp, Shuffle, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -8,8 +9,9 @@ import { recaptchaToken } from '../lib/recaptcha'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { applyPrimary, contrast, DEFAULT_PRIMARY, PRESET_COLORS } from '../lib/theme'
 import type { Server, Settings as SettingsMap } from '../lib/types'
-import { Alert, Badge, Button, Card, Field, Input, Loading, Meter, PageHeader, Select, Textarea, useConfirm, useToast } from '../components/ui'
+import { Alert, Badge, Button, Card, Field, Input, Loading, Meter, PageHeader, Select, Tabs, Textarea, useConfirm, useToast } from '../components/ui'
 import { useT } from '../lib/i18n'
+import { NotificationsTab } from '../components/health'
 
 function Section({ title, description, children, onSave, saving, dirty }: { title: string; description: string; children: ReactNode; onSave?: () => void; saving?: boolean; dirty?: boolean }) {
   const t = useT()
@@ -264,9 +266,32 @@ const RUNTIMES = [
 
 export default function Settings() {
   const t = useT()
+  const [params, setParams] = useSearchParams()
+  const { panelName } = useBranding()
+  useDocumentTitle(t('Settings'), panelName)
+  const tab = params.get('tab') === 'notifications' ? 'notifications' : 'general'
+  return (
+    <>
+      <PageHeader title={t('Settings')} description={t('Panel-wide configuration. Changes are recorded in the audit log.')} />
+      <div className="mb-6">
+        <Tabs
+          value={tab}
+          onChange={(v) => setParams(v === 'general' ? {} : { tab: v }, { replace: true })}
+          tabs={[
+            { value: 'general', label: t('General') },
+            { value: 'notifications', label: t('Notifications') },
+          ]}
+        />
+      </div>
+      {tab === 'general' ? <General /> : <NotificationsTab />}
+    </>
+  )
+}
+
+function General() {
+  const t = useT()
   const branding = useBranding()
   const { me } = useAuth()
-  useDocumentTitle(t('Settings'), branding.panelName)
   const toast = useToast()
   const { data, loading, error, setData } = useApi<SettingsMap>('/settings')
   const [form, setForm] = useState<SettingsMap>({})
@@ -309,9 +334,6 @@ export default function Settings() {
 
   return (
     <>
-      <PageHeader title={t('Settings')} description={t('Panel-wide configuration. Changes are recorded in the audit log.')} />
-
-
       <BrandingSection
         name={form.panel_name ?? ''}
         onName={(v) => set('panel_name', v)}

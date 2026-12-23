@@ -19,6 +19,7 @@
   /* Chart series (validated for CVD separation on both surfaces) */
   --kp-series-1: #257de0;
   --kp-series-2: #f47230;
+  --kp-series-3: #00a383;
   /* Status (always paired with icon/label) */
   --kp-ok: #0aac23;
   --kp-ok-text: #0b7a1f;
@@ -45,6 +46,7 @@
   --kp-grid: #25264a;
   --kp-series-1: #338ced;
   --kp-series-2: #e76624;
+  --kp-series-3: #00b894;
   --kp-ok-text: #4fd166;
   --kp-warn-text: #fbb315;
   --kp-danger-text: #f17273;

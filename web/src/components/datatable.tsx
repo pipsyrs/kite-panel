@@ -2,11 +2,14 @@ import type { HTMLAttributes, KeyboardEvent, MouseEvent, ReactNode } from 'react
 import { Button, cx, Skeleton } from './ui'
 import { tn, tt, useT } from '../lib/i18n'
 
+/** Cell class for log text: shown in full, on as many lines as it needs. */
+export const wrapText = 'min-w-64 whitespace-normal wrap-anywhere'
+
 export interface Column<T> {
   key: string
   header: ReactNode
   cell: (row: T) => ReactNode
-  /** Extra classes for the desktop cell (e.g. max-w-80 truncate). */
+  /** Extra classes for the desktop cell (e.g. wrapText). */
   className?: string
   align?: 'right'
   /** Card title on small screens. */
@@ -130,13 +133,13 @@ export function DataTable<T>({
       <ul className={cx('divide-y divide-border', wide ? 'lg:hidden' : 'md:hidden')}>
         {rows.map((r, i) => (
           <li key={rowKey(r, i)} {...rowAttrs?.(r)} {...open(r)} className={cx('px-4 py-3', open(r).className, rowAttrs?.(r).className)}>
-            <div className="min-w-0 text-sm font-medium break-words">{primary.cell(r)}</div>
+            <div className="min-w-0 text-sm font-medium wrap-anywhere">{primary.cell(r)}</div>
             {rest.length > 0 && (
               <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
                 {rest.map((c) => (
                   <div key={c.key} className="contents">
                     <dt className="text-xs leading-5 text-subtle">{tn(c.header)}</dt>
-                    <dd className="min-w-0 break-words text-muted">{c.cell(r)}</dd>
+                    <dd className="min-w-0 wrap-anywhere text-muted">{c.cell(r)}</dd>
                   </div>
                 ))}
               </dl>

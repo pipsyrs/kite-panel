@@ -31,3 +31,15 @@ export function smoothPath(pts: XY[]): string {
   }
   return d
 }
+
+/** smoothPath that breaks where neighbours are more than maxDx apart: no line over missing data. */
+export function gapPath(pts: XY[], maxDx: number): string {
+  let d = ''
+  let from = 0
+  for (let i = 1; i <= pts.length; i++) {
+    if (i < pts.length && pts[i][0] - pts[i - 1][0] <= maxDx) continue
+    d += smoothPath(pts.slice(from, i))
+    from = i
+  }
+  return d
+}

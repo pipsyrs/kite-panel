@@ -91,7 +91,7 @@ export function DiskCard({ site, onSaved }: { site: Site; onSaved?: () => void }
               void save()
             }}
           >
-            <Field label={t('Quota (GB)')} htmlFor="disk-quota" hint={t('Empty for none. Going over raises a Monitoring alert; nothing is blocked.')}>
+            <Field label={t('Quota (GB)')} htmlFor="disk-quota" hint={t('Empty for none. Going over raises an alert; nothing is blocked.')}>
               <Input id="disk-quota" type="number" min={0} step="0.5" inputMode="decimal" className="w-36" value={value} placeholder={t('none')} onChange={(e) => setQuota(e.target.value)} />
             </Field>
             <Button type="submit" icon={<Save className="size-4" />} loading={busy} disabled={quota === null}>

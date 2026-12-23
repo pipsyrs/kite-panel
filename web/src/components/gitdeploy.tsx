@@ -263,8 +263,8 @@ function DeployHistory({ site }: { site: Site }) {
             {
               key: 'error',
               header: 'Result',
-              className: 'max-w-72 truncate',
-              cell: (j) => (j.error ? <span className="text-danger-text" title={j.error}>{t(j.error)}</span> : <span className="text-subtle">-</span>),
+              className: 'min-w-56 whitespace-normal wrap-anywhere',
+              cell: (j) => (j.error ? <span className="text-danger-text">{t(j.error)}</span> : <span className="text-subtle">-</span>),
             },
             {
               key: 'actions',

@@ -24,7 +24,7 @@ import (
 
 const (
 	maxLogLimit = 1000
-	maxLineLen  = 4096
+	maxLineLen  = 16 << 10 // above what nginx accepts in a request line, so requests show whole
 	maxScan     = 32 << 20 // bytes examined per query
 	// maxPageBytes ends a page early: visitors choose how long a log line is, and an answer
 	// must stay below protocol.MaxMessage.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
@@ -267,26 +268,58 @@ func (s *Store) JobByID(ctx context.Context, id string) (*Job, error) {
 
 // Metrics history (one row per server per minute).
 
+// MetricPoint is one minute, or the average of several. The pointers are nil for minutes
+// recorded before 0.35 (and the disk ones while the agent is older than that).
 type MetricPoint struct {
+	TS        int64      `json:"ts"`
+	CPU       float64    `json:"cpu"`
+	Mem       float64    `json:"mem"`
+	Disk      float64    `json:"disk"`
+	Load1     float64    `json:"load1"`
+	NetRx     float64    `json:"net_rx"`
+	NetTx     float64    `json:"net_tx"`
+	Load5     *float64   `json:"load5"`
+	Load15    *float64   `json:"load15"`
+	Swap      *float64   `json:"swap"`
+	DiskRead  *float64   `json:"disk_read"`
+	DiskWrite *float64   `json:"disk_write"`
+	DiskOps   *float64   `json:"disk_ops"`
+	DiskWait  *float64   `json:"disk_wait"`
+	Nets      []NetPoint `json:"-"`
+}
+
+// NetPoint is the traffic of one network interface in bytes/s.
+type NetPoint struct {
 	TS    int64   `json:"ts"`
-	CPU   float64 `json:"cpu"`
-	Mem   float64 `json:"mem"`
-	Disk  float64 `json:"disk"`
-	Load1 float64 `json:"load1"`
-	NetRx float64 `json:"net_rx"`
-	NetTx float64 `json:"net_tx"`
+	Iface string  `json:"-"`
+	Rx    float64 `json:"net_rx"`
+	Tx    float64 `json:"net_tx"`
 }
 
 func (s *Store) InsertMetric(ctx context.Context, serverID string, p MetricPoint) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO metrics(server_id, ts, cpu, mem, disk, load1, net_rx, net_tx) VALUES(?,?,?,?,?,?,?,?)`,
-		serverID, p.TS, p.CPU, p.Mem, p.Disk, p.Load1, p.NetRx, p.NetTx)
-	return err
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO metrics(server_id, ts, cpu, mem, disk, load1, net_rx, net_tx, load5, load15, swap, disk_read, disk_write, disk_ops, disk_wait)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		serverID, p.TS, p.CPU, p.Mem, p.Disk, p.Load1, p.NetRx, p.NetTx, p.Load5, p.Load15, p.Swap, p.DiskRead, p.DiskWrite, p.DiskOps, p.DiskWait); err != nil {
+		return err
+	}
+	for _, n := range p.Nets {
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO metrics_net(server_id, ts, iface, rx, tx) VALUES(?,?,?,?,?)`, serverID, p.TS, n.Iface, n.Rx, n.Tx); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
-// MetricHistory returns points since `since`, averaged into `bucket`-second buckets.
-func (s *Store) MetricHistory(ctx context.Context, serverID string, since, bucket int64) ([]MetricPoint, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT (ts/?)*? AS b, AVG(cpu), AVG(mem), AVG(disk), AVG(load1), AVG(net_rx), AVG(net_tx)
-		FROM metrics WHERE server_id=? AND ts>=? GROUP BY b ORDER BY b`, bucket, bucket, serverID, since)
+// MetricHistory returns points in [since, until), averaged into `bucket`-second buckets.
+func (s *Store) MetricHistory(ctx context.Context, serverID string, since, until, bucket int64) ([]MetricPoint, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT (ts/?)*? AS b, AVG(cpu), AVG(mem), AVG(disk), AVG(load1), AVG(net_rx), AVG(net_tx),
+		AVG(load5), AVG(load15), AVG(swap), AVG(disk_read), AVG(disk_write), AVG(disk_ops), AVG(disk_wait)
+		FROM metrics WHERE server_id=? AND ts>=? AND ts<? GROUP BY b ORDER BY b`, bucket, bucket, serverID, since, until)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +327,8 @@ func (s *Store) MetricHistory(ctx context.Context, serverID string, since, bucke
 	out := []MetricPoint{}
 	for rows.Next() {
 		var p MetricPoint
-		if err := rows.Scan(&p.TS, &p.CPU, &p.Mem, &p.Disk, &p.Load1, &p.NetRx, &p.NetTx); err != nil {
+		if err := rows.Scan(&p.TS, &p.CPU, &p.Mem, &p.Disk, &p.Load1, &p.NetRx, &p.NetTx,
+			&p.Load5, &p.Load15, &p.Swap, &p.DiskRead, &p.DiskWrite, &p.DiskOps, &p.DiskWait); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -302,8 +336,61 @@ func (s *Store) MetricHistory(ctx context.Context, serverID string, since, bucke
 	return out, rows.Err()
 }
 
+// NetHistory is MetricHistory for one network interface.
+func (s *Store) NetHistory(ctx context.Context, serverID, iface string, since, until, bucket int64) ([]NetPoint, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT (ts/?)*? AS b, AVG(rx), AVG(tx) FROM metrics_net
+		WHERE server_id=? AND ts>=? AND ts<? AND iface=? GROUP BY b ORDER BY b`, bucket, bucket, serverID, since, until, iface)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []NetPoint{}
+	for rows.Next() {
+		var p NetPoint
+		if err := rows.Scan(&p.TS, &p.Rx, &p.Tx); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// MetricsUsage returns the bytes the metric history takes in the database and its first minute (0 = empty).
+func (s *Store) MetricsUsage(ctx context.Context) (size, first int64, err error) {
+	if err = s.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(ts),0) FROM metrics`).Scan(&first); err != nil {
+		return 0, 0, err
+	}
+	err = s.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(pgsize),0) FROM dbstat WHERE name IN ('metrics','metrics_net') AND aggregate=1`).Scan(&size)
+	return size, first, err
+}
+
 func (s *Store) PurgeMetrics(ctx context.Context, before int64) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM metrics WHERE ts<?`, before)
+	for _, t := range []string{"metrics", "metrics_net"} {
+		if _, err := s.DB.ExecContext(ctx, `DELETE FROM `+t+` WHERE ts<?`, before); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Dashboard is what a user chose to see on the dashboard. Modules is JSON, "" = the default.
+type Dashboard struct{ Modules, Memo string }
+
+func (s *Store) UserDashboard(ctx context.Context, userID string) (d Dashboard, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT modules, memo FROM user_dashboard WHERE user_id=?`, userID).Scan(&d.Modules, &d.Memo)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return d, err
+}
+
+func (s *Store) SetDashboardModules(ctx context.Context, userID, modules string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO user_dashboard(user_id, modules) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET modules=excluded.modules`, userID, modules)
+	return err
+}
+
+func (s *Store) SetDashboardMemo(ctx context.Context, userID, memo string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO user_dashboard(user_id, memo) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET memo=excluded.memo`, userID, memo)
 	return err
 }
 

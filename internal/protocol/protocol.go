@@ -74,8 +74,20 @@ type Metrics struct {
 	NetTx     float64    `json:"net_tx"`
 	DiskRead  float64    `json:"disk_read"` // bytes/s
 	DiskWrite float64    `json:"disk_write"`
+	DiskOps   float64    `json:"disk_ops"`     // reads and writes per second
+	DiskWait  float64    `json:"disk_wait"`    // average ms per read or write
+	NetRxSum  uint64     `json:"net_rx_total"` // bytes since the server started
+	NetTxSum  uint64     `json:"net_tx_total"`
+	Nets      []NetRate  `json:"nets,omitempty"` // per network interface; nil from agents before 0.35
 	Uptime    int64      `json:"uptime"`
 	Procs     int        `json:"procs"`
+}
+
+// NetRate is the traffic of one network interface in bytes/s.
+type NetRate struct {
+	Name string  `json:"name"`
+	Rx   float64 `json:"rx"`
+	Tx   float64 `json:"tx"`
 }
 
 type InstalledApp struct {
@@ -187,6 +199,7 @@ const (
 
 	ReqProcesses   = "proc.list" // top processes by CPU or memory
 	ReqProcessKill = "proc.kill" // send TERM or KILL to one process
+	ReqReboot      = "system.reboot"
 
 	ReqSiteDisk = "site.disk"   // last disk usage count per website and database (counted in the background)
 	ReqPMASSO   = "dbtools.sso" // one-time phpMyAdmin login for a database user

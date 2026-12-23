@@ -34,6 +34,7 @@ var defaultSettings = map[string]string{
 	"update_channel":         "stable",
 	"app_auto_update":        "off", // off | patch
 	"auto_update_hour":       "3",
+	"metrics_enabled":        "on", // store the measurements behind the Monitoring charts
 	"metrics_retention_days": "30",
 	"log_retention_days":     "31", // raw website log files (access, error, WAF)
 	// Runtime versions for the server terminal and root cron jobs; "" = the system's own.
@@ -149,6 +150,8 @@ func validateSetting(k, v string) bool {
 		return v == "off" || v == "patch"
 	case "auto_update_hour":
 		return intIn(v, 0, 23)
+	case "metrics_enabled":
+		return v == "on" || v == "off"
 	case "metrics_retention_days":
 		return intIn(v, 1, 365)
 	case "log_retention_days":
@@ -237,7 +240,7 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"version": s.version, "go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH,
-		"uptime": int64(time.Since(s.started).Seconds()), "signed_updates": updater.PublicKey != "", "update_repo": s.cfg.UpdateRepo,
+		"uptime": int64(time.Since(s.started).Seconds()), "started": s.started.UnixMilli(), "signed_updates": updater.PublicKey != "", "update_repo": s.cfg.UpdateRepo,
 		"agent_version": s.localAgentVersion(r.Context()), "agent_self_update": minSelfUpdateAgent})
 }
 
@@ -249,6 +252,11 @@ func (s *Server) localAgentVersion(ctx context.Context) string {
 }
 
 func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
+	if !s.updating.CompareAndSwap(false, true) {
+		writeErr(w, 409, "a panel update is already running")
+		return
+	}
+	defer s.updating.Store(false)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 	// Every stage goes to the browser as it happens; the update dialog shows them as a terminal.

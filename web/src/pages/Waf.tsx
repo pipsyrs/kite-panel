@@ -9,7 +9,7 @@ import { chartTime, dateTime } from '../lib/format'
 import type { Job } from '../lib/types'
 import { useOpenJobs } from '../components/jobs'
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, IconButton, Input, LiveStamp, Loading, Modal, PageHeader, Segmented, Select, Tabs, Textarea, cx, useConfirm, useToast } from '../components/ui'
-import { DataTable, downloadCSV, Pager, type Column } from '../components/datatable'
+import { DataTable, downloadCSV, Pager, wrapText, type Column } from '../components/datatable'
 import { LineChart } from '../components/charts'
 import { Ranked, StatTile as Tile } from '../components/stats'
 import { countryName, flag } from '../components/worldmap'
@@ -307,9 +307,9 @@ function Events({ hours, setHours, block }: { hours: string; setHours: (h: strin
       key: 'req',
       header: 'Request',
       primary: true,
-      className: 'max-w-[26rem] truncate',
+      className: wrapText,
       cell: (e) => (
-        <span title={e.path}>
+        <span>
           <span className="mr-1.5 font-mono text-xs text-subtle">{e.method}</span>
           <span className="font-mono text-xs">{e.path}</span>
         </span>

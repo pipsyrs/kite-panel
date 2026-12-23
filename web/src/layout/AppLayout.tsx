@@ -1,5 +1,6 @@
 import { UpdateBanner, UpdateMenu } from '../components/panelupdate'
 import { RepairMenu } from '../components/repair'
+import { RestartMenu } from '../components/restart'
 import { CleanMenu } from '../components/cleanup'
 import { DownloadsMenu } from '../components/downloads'
 import { BackupLock } from '../components/backuplock'
@@ -309,6 +310,7 @@ export function AppLayout() {
           <DownloadsMenu />
           <RepairMenu />
           <CleanMenu />
+          <RestartMenu />
           <LanguageToggle />
           <div className="hidden sm:block">
             <ThemeMenu />

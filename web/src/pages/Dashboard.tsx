@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowRight, CheckCircle2, Circle, Clock, Database as DbIcon, Globe, Package, Play, RotateCw, X } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Circle, Play, RotateCw, X } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
@@ -8,8 +8,9 @@ import { useT } from '../lib/i18n'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { jobDone, useLive } from '../lib/live'
 import { useRealtime, useRealtimeEvent, type RtEvent } from '../lib/realtime'
-import type { Catalog, Cron, Database, InstalledApp, Server, Site } from '../lib/types'
+import type { Catalog, InstalledApp, Server, Site } from '../lib/types'
 import { MetricCards, Monitoring } from '../components/monitoring'
+import { Overview } from '../components/overview'
 import { AppLogo } from '../components/applogo'
 import { SiteStatus, SSLBadge, siteTypeLabel } from './Websites'
 import { Alert, Badge, buttonClass, Card, CardHeader, IconButton, Loading, PageHeader, StatusDot, useToast } from '../components/ui'
@@ -68,19 +69,6 @@ function GettingStarted({ server }: { server: Server }) {
         ))}
       </ol>
     </Card>
-  )
-}
-
-function Tile({ to, icon, label, value, sub }: { to: string; icon: React.ReactNode; label: string; value: React.ReactNode; sub?: string }) {
-  return (
-    <Link to={to} className="group rounded-xl border border-border bg-surface p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors hover:border-primary/40">
-      <div className="flex items-center justify-between text-muted">
-        <span className="text-xs font-medium">{label}</span>
-        <span className="text-subtle group-hover:text-primary-text">{icon}</span>
-      </div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-      {sub && <div className="truncate text-xs text-subtle">{sub}</div>}
-    </Link>
   )
 }
 
@@ -186,13 +174,10 @@ export default function Dashboard() {
   const rt = useRealtime()
   const server = useApi<ServerResp>('/server')
   const sites = useApi<Site[]>('/sites')
-  const dbs = useApi<{ databases: Database[] }>('/databases')
-  const crons = useApi<Cron[]>('/crons')
   const reload = server.reload
   useRealtimeEvent(useCallback((e: RtEvent) => (e.type === 'server.apps' || e.type === 'server.online') && reload(), [reload]))
-  // CPU, memory and disk come live over the socket; the counts follow tasks and other admins.
-  const reloadCounts = () => Promise.all([sites.reload(), dbs.reload(), crons.reload()])
-  useLive(reloadCounts, { every: 60_000, on: jobDone('site.', 'db.', 'cron.') })
+  // CPU, memory and disk come live over the socket; the website list follows tasks and other admins.
+  useLive(sites.reload, { every: 60_000, on: jobDone('site.') })
   useLive(reload, { every: 60_000 })
 
   if (server.loading && !server.data) return <Loading />
@@ -209,9 +194,6 @@ export default function Dashboard() {
     )
   }
   const online = rt.online ?? s.online
-  const services = s.apps.filter((a) => a.status)
-  const running = services.filter((a) => a.status === 'active').length
-  const sslSoon = (sites.data ?? []).filter((x) => x.ssl && x.ssl_expires_at && x.ssl_expires_at - Date.now() / 1000 < 14 * 86400).length
 
   return (
     <>
@@ -228,12 +210,7 @@ export default function Dashboard() {
       <div className="mb-6">
         <MetricCards server={s} />
       </div>
-      <div className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <Tile to="/websites" icon={<Globe className="size-4" />} label={t('Websites')} value={sites.data?.length ?? '–'} sub={sslSoon ? t('{n} certificate(s) expiring soon', { n: sslSoon }) : t('{n} with SSL', { n: (sites.data ?? []).filter((x) => x.ssl).length })} />
-        <Tile to="/databases" icon={<DbIcon className="size-4" />} label={t('Databases')} value={dbs.data?.databases.length ?? '–'} />
-        <Tile to="/cron" icon={<Clock className="size-4" />} label={t('Cron jobs')} value={crons.data?.length ?? '–'} sub={t('{n} enabled', { n: (crons.data ?? []).filter((c) => c.enabled).length })} />
-        <Tile to="/apps" icon={<Package className="size-4" />} label={t('Services running')} value={services.length ? `${running}/${services.length}` : '–'} sub={t('{n} apps installed', { n: s.apps.length })} />
-      </div>
+      <Overview server={s} sites={sites.data} />
       {can('apps.manage') && <GettingStarted server={s} />}
       <Monitoring />
       <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-2">

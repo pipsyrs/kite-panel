@@ -63,8 +63,8 @@ var ingestWAFLines, ingestAccessLines = 5_000, 200_000
 
 const (
 	ingestMaxFile = 400 // rotated copies looked at (366 days of retention)
-	ingestPathLen = 1024
-	ingestUALen   = 512
+	ingestPathLen = 4096
+	ingestUALen   = 1024
 	ingestLineCap = 64 << 10 // longer lines are skipped, not split
 )
 

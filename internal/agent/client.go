@@ -68,8 +68,14 @@ type Agent struct {
 }
 
 func New(cfg *Config, version string, dryRun bool) *Agent {
-	return &Agent{cfg: cfg, version: version, dryRun: dryRun, interval: 2 * time.Second, osInfo: ReadOSInfo(), terms: NewTerminals(),
+	a := &Agent{cfg: cfg, version: version, dryRun: dryRun, interval: 2 * time.Second, osInfo: ReadOSInfo(), terms: NewTerminals(),
 		rpc: NewRPC(dryRun), jobSem: make(chan struct{}, 1), jobs: map[string]*jobCtl{}}
+	a.rpc.Busy = func() bool {
+		a.jobsMu.Lock()
+		defer a.jobsMu.Unlock()
+		return len(a.jobs) > 0
+	}
+	return a
 }
 
 // Run connects to the controller and reconnects with backoff until ctx ends.

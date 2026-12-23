@@ -50,6 +50,32 @@ export function MetricCards({ server }: { server: Server }) {
   )
 }
 
+/** Traffic right now and since the server started. */
+function TrafficDetails() {
+  const t = useT()
+  const m = useRealtime().latest
+  const total = (n?: number) => (n === undefined ? '–' : bytes(n))
+  const items = [
+    { label: t('Upstream'), value: m ? rate(m.net_tx) : '–', color: S2 },
+    { label: t('Downstream'), value: m ? rate(m.net_rx) : '–', color: S1 },
+    { label: t('Total sent'), value: total(m?.net_tx_total) },
+    { label: t('Total received'), value: total(m?.net_rx_total) },
+  ]
+  return (
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-b border-border px-5 py-3 sm:grid-cols-4" title={t('Totals since the server started')}>
+      {items.map((i) => (
+        <div key={i.label} className="min-w-0">
+          <dt className="flex items-center gap-1.5 text-xs text-muted">
+            {i.color && <span className="size-2 shrink-0 rounded-full" style={{ background: i.color }} aria-hidden />}
+            {i.label}
+          </dt>
+          <dd className="mt-0.5 text-sm font-semibold tabular-nums">{i.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 /** Charts of the server's resources, live or over a longer range. */
 export function Monitoring() {
   const rt = useRealtime()
@@ -114,13 +140,14 @@ export function Monitoring() {
         </Card>
         <Card>
           <CardHeader title={tr('Network traffic')} />
+          <TrafficDetails />
           <div className="p-4">
             <LineChart
               live={range === 'live'}
               title={tr('Network traffic')}
               series={[
-                { name: tr('Download'), color: S1 },
-                { name: tr('Upload'), color: S2 },
+                { name: tr('Downstream'), color: S1 },
+                { name: tr('Upstream'), color: S2 },
               ]}
               points={charts.net}
               yFormat={rate}

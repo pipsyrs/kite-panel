@@ -181,10 +181,10 @@ export function LiveAttackMap({ counts, block }: { counts: Record<string, number
                     <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium">
                       {tt(ruleLabels[e.rule]) ?? e.rule}
                     </div>
-                    <div className="truncate font-mono text-xs text-muted" title={`${e.method} ${e.path}`}>
+                    <div className="font-mono text-xs wrap-anywhere text-muted">
                       {e.method} {e.path}
                     </div>
-                    <div className="mt-0.5 truncate text-xs text-subtle">
+                    <div className="mt-0.5 text-xs wrap-anywhere text-subtle">
                       {e.country && <span title={countryName(e.country)}>{flag(e.country)} </span>}
                       <span className="font-mono">{e.ip}</span> → {e.site}
                     </div>
