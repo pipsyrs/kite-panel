@@ -99,11 +99,6 @@ func (s *Store) CreateServer(ctx context.Context, sv *Server) error {
 	return nil
 }
 
-func (s *Store) DeleteServer(ctx context.Context, id string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM servers WHERE id=?`, id)
-	return err
-}
-
 func (s *Store) SetServerSecret(ctx context.Context, id string, secretHash string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE servers SET secret_hash=? WHERE id=?`, secretHash, id)
 	return err

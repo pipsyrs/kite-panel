@@ -66,4 +66,3 @@ export function applyThemeMode(mode: ThemeMode) {
 }
 
 export const themeMode = () => currentMode
-export const isDark = () => document.documentElement.classList.contains('dark')

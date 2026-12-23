@@ -345,8 +345,8 @@ export default function Profile() {
               }
             }}
           >
-            <Field label={t('Username')}>
-              <Input value={me.user.username} disabled />
+            <Field label={t('Username')} htmlFor="pf-user">
+              <Input id="pf-user" value={me.user.username} disabled />
             </Field>
             <Field label={t('Email')} htmlFor="p-email" hint={t('Used for notifications in a future release.')}>
               <Input id="p-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
