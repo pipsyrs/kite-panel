@@ -201,7 +201,8 @@ func (e *Executor) syncRoundcube(ctx context.Context, php string) error {
 	bin := phpBinRoot + "/php" + php
 	if !fileExists(rcDB) {
 		e.Log("$ bin/initdb.sh --dir=SQL (new webmail database)")
-		if err := e.cmdEnvAs(ctx, env, cred, bin, rcDir+"/bin/initdb.sh", "--dir="+rcDir+"/SQL"); err != nil {
+		// Roundcube 1.7 creates the tables on its first connection; --update accepts that.
+		if err := e.cmdEnvAs(ctx, env, cred, bin, rcDir+"/bin/initdb.sh", "--dir="+rcDir+"/SQL", "--update"); err != nil {
 			_ = os.Remove(rcDB)
 			return errors.New("could not create the webmail database (see log)")
 		}
