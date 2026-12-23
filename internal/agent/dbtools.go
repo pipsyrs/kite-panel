@@ -28,10 +28,12 @@ import (
 const (
 	toolsVhost  = nginxConfDir + "/kitepanel-tools.conf"
 	toolsTLSDir = "/etc/kitepanel/tools"
-	toolsUser   = "kptools"
+	toolsUser   = "kptools" // phpMyAdmin
+	webmailUser = "kpmail"  // webmail
 	pmaDir      = "/opt/kitepanel/apps/phpmyadmin"
 	pmaData     = "/var/lib/kitepanel-tools/phpmyadmin"
 	pmaSock     = "/run/php/kp-tools.sock"
+	mailSock    = "/run/php/kp-mail.sock"
 	pgaVenv     = "/opt/kitepanel/apps/pgadmin4"
 	pgaPython   = "3.12"
 	pgaPkg      = pgaVenv + "/lib/python" + pgaPython + "/site-packages/pgadmin4"
@@ -41,7 +43,12 @@ const (
 	pgaAddr     = "127.0.0.1:5050"
 )
 
-func pmaPool(version string) string { return "/etc/php/" + version + "/fpm/pool.d/kp-tools.conf" }
+func pmaPool(version string) string  { return poolDir(version) + "kp-tools.conf" }
+func mailPool(version string) string { return poolDir(version) + "kp-mail.conf" }
+
+var poolGlob = poolDir("*") // a variable for tests
+
+func poolDir(version string) string { return "/etc/php/" + version + "/fpm/pool.d/" }
 
 // RenderToolsVhost builds the nginx server for the database tools.
 func RenderToolsVhost(t spec.DBTools) string {
@@ -111,7 +118,17 @@ func RenderToolsVhost(t spec.DBTools) string {
 
 // RenderToolsPool runs phpMyAdmin in its own PHP-FPM pool as an unprivileged user.
 func RenderToolsPool(nginxUser string) string {
-	return iniHeader + fmt.Sprintf(`[kp-tools]
+	return renderAppPool("kp-tools", toolsUser, pmaSock, nginxUser, pmaDir, pmaData, pmaData+"/tmp")
+}
+
+// RenderMailPool runs the webmail as another user, so that a flaw in one of the two
+// applications cannot read the sessions of the other.
+func RenderMailPool(nginxUser string) string {
+	return renderAppPool("kp-mail", webmailUser, mailSock, nginxUser, rcDir, rcData, rcData+"/temp")
+}
+
+func renderAppPool(name, user, sock, nginxUser, app, data, tmp string) string {
+	return iniHeader + fmt.Sprintf(`[%[7]s]
 user = %[1]s
 group = %[1]s
 listen = %[2]s
@@ -122,15 +139,15 @@ pm = ondemand
 pm.max_children = 5
 pm.process_idle_timeout = 30s
 chdir = /
-php_admin_value[open_basedir] = %[4]s/:%[5]s/:%[6]s/:%[7]s/
-php_admin_value[upload_tmp_dir] = %[5]s/tmp
-php_admin_value[sys_temp_dir] = %[5]s/tmp
+php_admin_value[open_basedir] = %[4]s/:%[5]s/
+php_admin_value[upload_tmp_dir] = %[6]s
+php_admin_value[sys_temp_dir] = %[6]s
 php_admin_value[session.save_path] = %[5]s/sessions
 php_admin_value[upload_max_filesize] = 512M
 php_admin_value[post_max_size] = 512M
 php_admin_value[max_execution_time] = 600
 php_admin_flag[expose_php] = off
-`, toolsUser, pmaSock, nginxUser, pmaDir, pmaData, rcDir, rcData)
+`, user, sock, nginxUser, app, data, tmp, name)
 }
 
 func renderPMAConfig() (string, error) {
@@ -266,8 +283,15 @@ func (e *Executor) DBToolsSync(ctx context.Context, t spec.DBTools) error {
 	if err := e.ensureToolsCert(); err != nil {
 		return err
 	}
-	if err := e.syncPMA(ctx, t); err != nil {
+	e.dropPools(ctx, "kp-tools.conf", t.PhpMyAdmin, t.PHP)
+	e.dropPools(ctx, "kp-mail.conf", t.Webmail, t.PHP)
+	if err := e.mkdirOwned(toolsData, 0o755, "root"); err != nil {
 		return err
+	}
+	if t.PhpMyAdmin {
+		if err := e.syncPMA(ctx, t); err != nil {
+			return err
+		}
 	}
 	if t.Webmail {
 		if err := e.syncRoundcube(ctx, t.PHP); err != nil {
@@ -289,13 +313,12 @@ func (e *Executor) DBToolsSync(ctx context.Context, t spec.DBTools) error {
 	return nil
 }
 
-func (e *Executor) syncPMA(ctx context.Context, t spec.DBTools) error {
-	// Drop the pool from PHP versions that no longer run phpMyAdmin.
-	pool := t.PhpMyAdmin || t.Webmail // both run in the kp-tools pool
-	old, _ := filepath.Glob("/etc/php/*/fpm/pool.d/kp-tools.conf")
+// dropPools removes a tool's pool from the PHP versions that no longer run it.
+func (e *Executor) dropPools(ctx context.Context, name string, used bool, php string) {
+	old, _ := filepath.Glob(poolDir("*") + name)
 	for _, f := range old {
 		v := strings.Split(f, "/")[3]
-		if pool && v == t.PHP {
+		if used && v == php {
 			continue
 		}
 		e.Log("remove " + f)
@@ -304,27 +327,45 @@ func (e *Executor) syncPMA(ctx context.Context, t spec.DBTools) error {
 			_ = e.cmd(ctx, "systemctl", "reload-or-restart", "php"+v+"-fpm")
 		}
 	}
-	if !pool {
-		return nil
+}
+
+// dropOrphanPools removes restored tool pools whose user does not exist on this server: one
+// such pool stops PHP for every website. Publishing the tools writes them again.
+func (e *Executor) dropOrphanPools() {
+	for name, u := range map[string]string{"kp-tools.conf": toolsUser, "kp-mail.conf": webmailUser} {
+		if _, err := user.Lookup(u); err == nil {
+			continue
+		}
+		files, _ := filepath.Glob(poolGlob + name)
+		for _, f := range files {
+			e.Log("remove " + f + " (its user does not exist here yet)")
+			if !e.DryRun {
+				os.Remove(f)
+			}
+		}
 	}
-	if _, err := user.Lookup(toolsUser); err != nil {
-		if err := e.cmd(ctx, "useradd", "--system", "--user-group", "--home-dir", pmaData, "--no-create-home", "--shell", "/usr/sbin/nologin", toolsUser); err != nil {
+}
+
+// appUser makes sure the system user of a tool and its private folders exist.
+func (e *Executor) appUser(ctx context.Context, name, home string, dirs ...string) error {
+	if _, err := user.Lookup(name); err != nil {
+		if err := e.cmd(ctx, "useradd", "--system", "--user-group", "--home-dir", home, "--no-create-home", "--shell", "/usr/sbin/nologin", name); err != nil {
 			return err
 		}
 	}
-	for _, d := range []string{filepath.Dir(pmaData), pmaData, pmaData + "/tmp", pmaData + "/sessions"} {
-		owner, mode := toolsUser, os.FileMode(0o700)
-		if d == filepath.Dir(pmaData) {
-			owner, mode = "root", 0o755
-		}
-		if err := e.mkdirOwned(d, mode, owner); err != nil {
+	for _, d := range append([]string{""}, dirs...) {
+		if err := e.mkdirOwned(filepath.Join(home, d), 0o700, name); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (e *Executor) syncPMA(ctx context.Context, t spec.DBTools) error {
+	if err := e.appUser(ctx, toolsUser, pmaData, "tmp", "sessions"); err != nil {
+		return err
 	}
 	cfg := pmaDir + "/config.inc.php"
-	if !t.PhpMyAdmin {
-		return e.applyFPM(ctx, t.PHP, pmaPool(t.PHP), []byte(RenderToolsPool(nginxUser())), "reload-or-restart")
-	}
 	if !fileExists(cfg) {
 		body, err := renderPMAConfig()
 		if err != nil {

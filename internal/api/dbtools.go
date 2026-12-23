@@ -229,13 +229,14 @@ func (s *Server) dbToolsPurged(ctx context.Context, app, version string) {
 
 const dbToolsSyncedKey = "dbtools.synced_version"
 
-// resyncDBTools republishes the active database tools once per panel version, so a fix in
+// resyncDBTools republishes the active database tools once per panel and agent version, so a fix in
 // their nginx server (such as the phpMyAdmin path) reaches servers that published them earlier.
 func (s *Server) resyncDBTools(ctx context.Context) {
 	dbToolsMu.Lock()
 	defer dbToolsMu.Unlock()
 	kv, err := s.store.Settings(ctx)
-	if err != nil || kv[dbToolsSyncedKey] == s.version {
+	version := s.version + "/" + s.localAgentVersion(ctx)
+	if err != nil || kv[dbToolsSyncedKey] == version {
 		return
 	}
 	t, err := s.loadDBTools(ctx)
@@ -244,7 +245,7 @@ func (s *Server) resyncDBTools(ctx context.Context) {
 	}
 	a := t.Active
 	if t.Secret == "" || t.Pending != nil || (!a.PhpMyAdmin && !a.PgAdmin && !a.Webmail) {
-		_ = s.store.SetSettings(ctx, map[string]string{dbToolsSyncedKey: s.version})
+		_ = s.store.SetSettings(ctx, map[string]string{dbToolsSyncedKey: version})
 		return
 	}
 	job := spec.DBTools{Port: a.Port, Secret: t.Secret, PHP: a.PHP, PhpMyAdmin: a.PhpMyAdmin, PgAdmin: a.PgAdmin, Webmail: a.Webmail}
@@ -260,7 +261,7 @@ func (s *Server) resyncDBTools(ctx context.Context) {
 		_ = s.saveDBTools(ctx, t)
 		return
 	}
-	_ = s.store.SetSettings(ctx, map[string]string{dbToolsSyncedKey: s.version})
+	_ = s.store.SetSettings(ctx, map[string]string{dbToolsSyncedKey: version})
 }
 
 // pmaSignOn opens phpMyAdmin signed in as a database's own user: the agent keeps the login
