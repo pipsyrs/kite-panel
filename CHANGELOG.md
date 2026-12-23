@@ -9,7 +9,7 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
-## [Unreleased]
+## [0.37.0] - 2026-12-23
 
 ### Added
 - **Security Center.** Security now opens with a score, its trend and what to do first.
