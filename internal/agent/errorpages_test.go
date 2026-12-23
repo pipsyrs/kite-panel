@@ -63,6 +63,7 @@ func TestNginxErrorPagesLive(t *testing.T) {
 	mk(spec.Site{ID: tid(3), User: "kp3", Domain: "dead.test", Type: "proxy", ProxyURL: fmt.Sprintf("http://127.0.0.1:%d", deadPort), Enabled: true, UploadMB: 1}, "")
 	waf := RenderWAFSite(spec.WAFSite{ID: tid(4), Domain: "waf.test", Mode: "block"}, spec.WAFConfig{})
 	waf = strings.ReplaceAll(waf, "access_log", "#")
+	waf = strings.ReplaceAll(waf, "$kp_waf_method", "$request_method")
 	waf = strings.Replace(waf, "set $kp_waf_reason \"\";\n", "set $kp_waf_reason \"\";\nif ($arg_attack) { set $kp_waf_reason \"custom\"; }\n", 1)
 	for _, v := range []string{"$kp_waf_goodbot", "$kp_waf_black", "$kp_waf_white"} {
 		waf = strings.ReplaceAll(waf, "if ("+v+") {", "if ($arg_never_"+v[1:]+") {")

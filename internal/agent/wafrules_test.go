@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,7 @@ func wafNginx(t *testing.T, cfg spec.WAFConfig, bots string, geo string) (addr, 
 	}
 	os.WriteFile(dir+"/waf/sites/waf.test.conf", []byte(fix(RenderWAFSite(cfg.Sites[0], cfg))), 0o644)
 	os.WriteFile(dir+"/www/index.html", []byte("ok\n"), 0o644)
+	os.WriteFile(dir+"/www/page.html", []byte("error\n"), 0o644)
 	conf := fmt.Sprintf(`pid %[1]s/nginx.pid;
 error_log %[1]s/error.log;
 events {}
@@ -52,6 +54,9 @@ http {
         access_log %[1]s/logs/waf.test/access.log;
         include %[1]s/waf/sites/waf.test.con[f];
         root %[1]s/www;
+        # As in the panel's websites: an error page is an internal redirect that runs the rules again.
+        error_page 403 404 503 /_kp_errors/page.html;
+        location ^~ /_kp_errors/ { internal; alias %[1]s/www/; }
         # Like a PHP website: every address ends at the index through an internal redirect.
         location / { try_files $uri $uri/ /index.html?$args; }
     }
@@ -113,12 +118,14 @@ func TestWAFRulesNginx(t *testing.T) {
 			rule("both", "block", 404, cond("url", "starts", "/login"), cond("ua", "not_contains", "Mozilla")),
 			rule("ends", "block", 444, cond("url", "ends", ".bak")),
 			rule("iprule", "block", 503, cond("ip", "equals", "127.0.0.30, 127.0.0.32/31"), cond("query", "equals", "a=1")),
+			rule("token", "block", 403, cond("query", "contains", "token=bad"), cond("method", "equals", "POST")),
 			rule("okrule", "allow", 403, cond("query", "contains", "trusted=1"), cond("cookie", "contains", "team=yes"))},
 		Regions: []spec.WAFRegion{{ID: "region", Enabled: true, Mode: "allow", Countries: []string{"ID"}, Status: 404}},
 	}
 	addr, logs := wafNginx(t, cfg, bots, "default \"\";\n127.0.0.40/32 ID;\n127.0.0.41/32 \"--\";\n")
 	const sqli = "/p?id=1%20UNION%20SELECT%201"
 	ua := func(s string) string { return "User-Agent: " + s }
+	var refused, logged []string
 	moz := ua("Mozilla/5.0")
 	for _, c := range []struct {
 		name, from, method, target string
@@ -158,9 +165,14 @@ func TestWAFRulesNginx(t *testing.T) {
 		{"allowed country", "127.0.0.40", "GET", "/", []string{moz}, 200},
 		{"other country", "127.0.0.41", "GET", "/", []string{moz}, 404},
 		{"no cdn: header ignored", "127.0.0.1", "GET", "/", []string{moz, "X-Forwarded-For: 127.0.0.22"}, 200},
+		{"query and method", "127.0.0.1", "POST", "/?token=bad", []string{moz, "Content-Length: 0"}, 403},
+		{"query, other method", "127.0.0.1", "GET", "/?token=bad", []string{moz}, 200},
 	} {
 		if got := wafAsk(t, addr, c.from, c.method, c.target, c.head...); got != c.want {
 			t.Errorf("%s: got %d, want %d", c.name, got, c.want)
+		}
+		if c.want != 200 {
+			refused = append(refused, c.method+" "+c.target)
 		}
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -168,12 +180,16 @@ func TestWAFRulesNginx(t *testing.T) {
 	ids := map[string]string{}
 	for l := range strings.Lines(string(raw)) {
 		ev := parseWAFLine([]byte(l))
+		logged = append(logged, ev.Method+" "+ev.Path)
 		if ev.Rule != "" {
 			ids[ev.Rule] = ev.Result
 		}
 		if (ev.Rule != "") != (ev.Result == "custom" || ev.Result == "region") {
 			t.Errorf("rule id on the wrong line: %s", l)
 		}
+	}
+	if !slices.Equal(refused, logged) {
+		t.Errorf("every refused request must be logged once:\n%q\n%q", refused, logged)
 	}
 	for want, kind := range map[string]string{"both": "custom", "ends": "custom", "iprule": "custom", "region": "region"} {
 		if ids[want] != kind {
@@ -258,13 +274,37 @@ func TestWAFLimitBans(t *testing.T) {
 
 func TestWAFTestRequests(t *testing.T) {
 	cfg := spec.WAFConfig{Sites: []spec.WAFSite{{ID: tid(7), Domain: "waf.test", Enabled: true, Mode: "block", SQLi: true, XSS: true, Trav: true, Scanner: true, RCE: true, BadUA: true, FakeBot: true, Methods: true}}}
-	addr, _ := wafNginx(t, cfg, "# google\n66.249.64.0/27 1;\n", "")
+	addr, logs := wafNginx(t, cfg, "# google\n66.249.64.0/27 1;\n", "")
+	old := wafLogRoot
+	wafLogRoot = strings.TrimSuffix(logs, "/waf.test")
+	defer func() { wafLogRoot = old }()
 	got, err := runWAFTests(context.Background(), "waf.test", "127.0.0.1:1", addr) // no HTTPS: falls back
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range got {
 		if want := r.Rule != "" && r.Rule != "empty-ua"; r.Blocked != want { // that check is off here
+			t.Errorf("%q: blocked=%v (%d)", r.Rule, r.Blocked, r.Status)
+		}
+	}
+}
+
+// A website that answers 403 by itself must not look protected.
+func TestWAFTestOwn403(t *testing.T) {
+	cfg := spec.WAFConfig{Sites: []spec.WAFSite{{ID: tid(7), Domain: "waf.test", Enabled: true, Mode: "block", SQLi: true}}}
+	addr, logs := wafNginx(t, cfg, "", "")
+	os.Remove(strings.TrimSuffix(logs, "/logs/waf.test") + "/www/index.html")
+	os.Chmod(strings.TrimSuffix(logs, "/logs/waf.test")+"/www", 0)
+	defer os.Chmod(strings.TrimSuffix(logs, "/logs/waf.test")+"/www", 0o755)
+	old := wafLogRoot
+	wafLogRoot = strings.TrimSuffix(logs, "/waf.test")
+	defer func() { wafLogRoot = old }()
+	got, err := runWAFTests(context.Background(), "waf.test", "127.0.0.1:1", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range got {
+		if r.Blocked != (r.Rule == "sqli") {
 			t.Errorf("%q: blocked=%v (%d)", r.Rule, r.Blocked, r.Status)
 		}
 	}

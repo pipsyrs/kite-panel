@@ -28,6 +28,7 @@ The single source of the version number is the `VERSION` file.
 - Blocked countries and the URL/user agent rules of each website became Region and Custom rules. This happens by itself; what is blocked stays the same.
 
 ### Fixed
+- Blocked POST requests were recorded as GET.
 - A rate limit with burst 0 was rejected by nginx.
 - Automatic bans never block the servers of Cloudflare or of your own CDN list.
 - The user menu was cut off in the top bar on phones.
