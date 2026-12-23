@@ -324,14 +324,18 @@ const WAFIngestBucket = 300
 
 // MalwarePoll is the state of the malware scan the panel asked about.
 type MalwarePoll struct {
-	Known    bool            `json:"known"` // false: the agent was restarted since
-	Running  bool            `json:"running"`
-	Stopped  bool            `json:"stopped"`
-	Error    string          `json:"error,omitempty"`
-	Progress json.RawMessage `json:"progress,omitempty"`
-	Findings json.RawMessage `json:"findings,omitempty"`
-	More     bool            `json:"more"` // ask again right away
-	ClamAV   bool            `json:"clamav"`
+	Known     bool            `json:"known"` // false: the agent was restarted since
+	Running   bool            `json:"running"`
+	Stopped   bool            `json:"stopped"`
+	Error     string          `json:"error,omitempty"`
+	Progress  json.RawMessage `json:"progress,omitempty"`
+	Findings  json.RawMessage `json:"findings,omitempty"`
+	More      bool            `json:"more"` // ask again right away
+	ClamAV    bool            `json:"clamav"`
+	MemTotal  int64           `json:"mem_total"`
+	MemFree   int64           `json:"mem_free"` // what programs can still use
+	SwapFree  int64           `json:"swap_free"`
+	ClamLacks string          `json:"clam_lacks,omitempty"` // memory, swap or disk: ClamAV does not fit
 }
 
 // SiteSoftware is what a website is built with and what is wrong with its files.

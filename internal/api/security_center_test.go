@@ -338,3 +338,24 @@ func TestSiteReport(t *testing.T) {
 		t.Fatalf("online: %+v", r)
 	}
 }
+
+func TestClamavInstall(t *testing.T) {
+	p := newTestPanel(t, auth.RoleAdmin)
+	ag := &secAgent{poll: protocol.MalwarePoll{MemTotal: 2 << 30, MemFree: 1 << 30, ClamLacks: "memory"}}
+	jobs := answeringAgent(t, p, ag.answer)
+	p.login("")
+	if w, _ := p.do("GET", "/api/security/malware", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"clam_lacks":"memory"`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w, _ := p.do("POST", "/api/security/malware/clamav", map[string]any{}); w.Code != 202 {
+		t.Fatal(w.Code, w.Body)
+	}
+	select {
+	case j := <-jobs:
+		if !strings.Contains(string(j.Payload), `"op":"clamav_install"`) {
+			t.Fatal(string(j.Payload))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no job")
+	}
+}

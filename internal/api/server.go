@@ -379,6 +379,7 @@ func (s *Server) Handler() http.Handler {
 	p("GET /api/security/malware", sec, s.malwareStatus)
 	p("POST /api/security/malware/scan", sec, s.malwareScanStart)
 	p("POST /api/security/malware/stop", sec, s.malwareScanStop)
+	p("POST /api/security/malware/clamav", sec, s.clamavInstall)
 	p("GET /api/security/malware/findings", sec, s.malwareFindings)
 	p("POST /api/security/malware/findings/{op}", sec, s.malwareAct)
 	p("GET /api/security/malware/quarantine", sec, s.quarantineList)

@@ -60,8 +60,6 @@ func LowPriority() {
 	}
 }
 
-func hasClam() bool { return haveCmd("clamscan") || haveCmd("clamdscan") }
-
 type malStartReq struct {
 	ID    string `json:"id"`
 	Quick bool   `json:"quick"`
@@ -173,7 +171,8 @@ func (r *RPC) malwarePoll(_ context.Context, req protocol.Request) (any, error) 
 	m := malScan
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := protocol.MalwarePoll{ClamAV: hasClam()}
+	mem := memory()
+	out := protocol.MalwarePoll{ClamAV: hasClam(), MemTotal: mem.total, MemFree: mem.free, SwapFree: mem.swap, ClamLacks: clamLacks(mem, clamDiskFree())}
 	if q.ID == "" || q.ID != m.id || q.After < 0 {
 		return out, nil
 	}

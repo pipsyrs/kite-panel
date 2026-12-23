@@ -462,6 +462,8 @@ func (e *Executor) SecurityRun(ctx context.Context, j spec.SecurityJob) error {
 		return e.applyJail(ctx, *j.Jail, e.sshPort(ctx), "restart")
 	case "fix":
 		return e.securityFix(ctx, j, keep)
+	case "clamav_install":
+		return e.installClam(ctx)
 	}
 	return nil
 }

@@ -411,7 +411,7 @@ export default function Security() {
         <Tabs value={tab} onChange={go} tabs={tabs} />
       </div>
       {error && <Alert>{error}</Alert>}
-      {tab === 'malware' && <MalwareTab />}
+      {tab === 'malware' && <MalwareTab jobs={jobs} />}
       {tab === 'sites' && <SitesTab />}
       {center &&
         (risks.data ? (
