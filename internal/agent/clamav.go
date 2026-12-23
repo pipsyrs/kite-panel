@@ -14,10 +14,12 @@ import (
 // ClamAV is optional: it loads its whole virus database into memory for every scan.
 
 const (
-	clamMemory   = 1 << 30 // measured: 980 MB with the official database
-	clamWithSwap = 1300 << 20
-	clamDisk     = 1 << 30
-	clamDBWait   = 10 * time.Minute
+	clamMemory    = 1 << 30 // measured: 980 MB with the official database
+	clamWithSwap  = 1300 << 20
+	clamTight     = 700 << 20  // the rest is swapped out: slower, but it fits...
+	clamTightSwap = 1700 << 20 // ...when there is this much together with swap
+	clamDisk      = 1 << 30
+	clamDBWait    = 10 * time.Minute
 )
 
 var clamDBDir = "/var/lib/clamav"
@@ -70,10 +72,14 @@ func parseMemory(raw string) (m memInfo) {
 
 // clamLacks names what this server has too little of for ClamAV: memory, swap, disk or "".
 func clamLacks(m memInfo, disk int64) string {
+	both := int64(clamWithSwap)
+	if m.free < clamMemory {
+		both = clamTightSwap
+	}
 	switch {
-	case m.free < clamMemory:
+	case m.free < clamTight:
 		return "memory"
-	case m.free+m.swap < clamWithSwap:
+	case m.free+m.swap < both:
 		return "swap"
 	case disk < clamDisk:
 		return "disk"
