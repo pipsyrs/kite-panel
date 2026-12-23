@@ -159,16 +159,26 @@ func (g *geoIndex) country(ip string) string {
 	return ""
 }
 
+// Addresses without a country: never "another country" for a rule that allows only some.
+var geoPrivate = []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"}
+
+// geoBlockConf maps the wanted countries' addresses to their code, every other public address to "--"
+// and unknown ones to "". Without a database everything is unknown, so no rule applies.
 func geoBlockConf(countries []string) (string, error) {
+	const none = "default \"\";\n"
 	if len(countries) == 0 {
-		return "", nil
+		return none, nil
 	}
 	if !geoDB.load() {
-		return "", errors.New("no country database yet: update it from the WAF page")
+		return none, errors.New("no country database yet: update it from the WAF page")
 	}
 	geoDB.Lock()
 	defer geoDB.Unlock()
 	var b strings.Builder
+	b.WriteString("default \"--\";\n")
+	for _, p := range geoPrivate {
+		b.WriteString(p + " \"\";\n")
+	}
 	for _, r := range geoDB.ranges {
 		if slices.Contains(countries, r.cc) {
 			for _, p := range rangePrefixes(r.start, r.end) {

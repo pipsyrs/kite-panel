@@ -65,21 +65,47 @@ func TestWAFLiteralAndPrefixes(t *testing.T) {
 }
 
 func TestWAFConfigValidate(t *testing.T) {
-	ok := spec.WAFConfig{Sites: []spec.WAFSite{{ID: tid(1), Domain: "a.com", Enabled: true, Mode: "block", CC: spec.WAFCC{Enabled: true, Rate: 10, Burst: 20},
-		Rules: []spec.WAFRule{{Field: "uri", Pattern: "/xmlrpc.php"}}}}, Blacklist: []string{"1.2.3.4", "10.0.0.0/8"}, Countries: []string{"CN"}}
+	ok := spec.WAFConfig{Sites: []spec.WAFSite{{ID: tid(1), Domain: "a.com", Enabled: true, Mode: "block", CC: spec.WAFCC{Enabled: true, Rate: 10, Burst: 20}}},
+		Custom: []spec.WAFCustom{urlRule("rule1", "/xmlrpc.php")}, Blacklist: []string{"1.2.3.4", "10.0.0.0/8", "10.0.0.1-10.0.0.9"}}
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range []spec.WAFRule{{Field: "uri", Pattern: `a"; return 200; #`}, {Field: "uri", Pattern: "${host}"}, {Field: "uri", Pattern: "a\nb"}, {Field: "body", Pattern: "ab"}, {Field: "uri", Pattern: `a\b`}} {
-		if r.Validate() == nil {
-			t.Errorf("accepted %+v", r)
+	// Nothing a person types may leave its place in the nginx file.
+	evil := []string{`a"; return 200; #`, "${host}", "a\nb", `a\b`, "a;b", "a{b", "$uri", "  ", "**"}
+	for _, v := range evil {
+		for _, f := range []string{"url", "query", "ua", "referer", "cookie", "method", "ip", "country"} {
+			for _, op := range []string{"contains", "equals"} {
+				if (spec.WAFCond{Field: f, Op: op, Value: v}).Validate() == nil {
+					t.Errorf("accepted %s %s %q", f, op, v)
+				}
+			}
+		}
+		for i, c := range []spec.WAFConfig{{Blacklist: []string{v}}, {Whitelist: []string{v}}, {CDNRanges: []string{v}}, {UABlack: []string{v}}, {UAWhite: []string{v}},
+			{URLBlack: []string{v}}, {URLWhite: []string{v}}, {Words: []string{v}}, {Feeds: []string{v}},
+			{Regions: []spec.WAFRegion{{ID: "abcd", Mode: "block", Status: 403, Countries: []string{v}}}},
+			{Regions: []spec.WAFRegion{{ID: v, Mode: "block", Status: 403, Countries: []string{"CN"}}}},
+			{Limits: []spec.WAFLimit{{ID: "abcd", Name: "x", Path: v, By: "ip", Per: "s", Rate: 1}}},
+			{Limits: []spec.WAFLimit{{ID: "abcd", Name: "x", Path: "/", By: v, Per: "s", Rate: 1}}},
+			{Custom: []spec.WAFCustom{urlRule(v, "/x")}}} {
+			if c.Validate() == nil {
+				t.Errorf("config %d accepted %q", i, v)
+			}
 		}
 	}
-	bad := ok
-	bad.Countries = []string{"cn;"}
-	if bad.Validate() == nil {
-		t.Error("bad country accepted")
+	for _, r := range []string{"1.2.3.9-1.2.3.1", "1.2.3.4-::1", "1.2.3.4-", "-1.2.3.4"} {
+		if spec.ValidWAFIP(r) {
+			t.Errorf("accepted range %q", r)
+		}
 	}
+	dup := ok
+	dup.Limits = []spec.WAFLimit{{ID: "rule1", Name: "x", Path: "/", By: "ip", Per: "s", Rate: 1}}
+	if dup.Validate() == nil {
+		t.Error("two rules with one id accepted")
+	}
+}
+
+func urlRule(id, text string) spec.WAFCustom {
+	return spec.WAFCustom{ID: id, Name: "rule", Enabled: true, Action: "block", Status: 403, Conds: []spec.WAFCond{{Field: "url", Op: "contains", Value: text}}}
 }
 
 // TestWAFNginx renders the config, runs a real nginx on a free port and checks verdicts.
@@ -94,7 +120,8 @@ func TestWAFNginx(t *testing.T) {
 	l.Close()
 	cfg := spec.WAFConfig{
 		Sites: []spec.WAFSite{{ID: tid(7), Domain: "waf.test", Enabled: true, Mode: "block", SQLi: true, XSS: true, Trav: true, Scanner: true, BadUA: true,
-			CC: spec.WAFCC{Enabled: true, Rate: 1, Burst: 3}, Rules: []spec.WAFRule{{Field: "uri", Pattern: "/xmlrpc.php"}, {Field: "ua", Pattern: "EvilBot*"}}}},
+			CC: spec.WAFCC{Enabled: true, Rate: 1, Burst: 3}}},
+		Custom: []spec.WAFCustom{urlRule("rule1", "/xmlrpc.php")}, UABlack: []string{"EvilBot*"},
 		Blacklist: []string{"127.0.0.2"}, Whitelist: []string{"127.0.0.3"},
 	}
 	fix := func(s string) string {
@@ -107,6 +134,7 @@ func TestWAFNginx(t *testing.T) {
 	os.WriteFile(dir+"/waf/black.conf", []byte(renderIPList(cfg.Blacklist)), 0o644)
 	os.WriteFile(dir+"/waf/bans.conf", nil, 0o644)
 	os.WriteFile(dir+"/waf/geo.conf", nil, 0o644)
+	os.WriteFile(dir+"/waf/feeds.conf", nil, 0o644)
 	os.WriteFile(dir+"/waf/goodbots.conf", []byte(renderGoodBots(map[string][]netip.Prefix{"bing": {netip.MustParsePrefix("127.0.0.4/32")}})), 0o644)
 	os.WriteFile(dir+"/waf/sites/waf.test.conf", []byte(fix(RenderWAFSite(cfg.Sites[0], cfg))), 0o644)
 	conf := fmt.Sprintf(`pid %[1]s/nginx.pid;
@@ -124,7 +152,7 @@ http {
         root %[1]s/www;
     }
 }
-`, dir, fix(RenderWAFHTTP(cfg)), port)
+`, dir, fix(RenderWAFHTTP(cfg, "")), port)
 	os.MkdirAll(dir+"/www/search", 0o755)
 	for _, f := range []string{"/www/index.html", "/www/search/index.html", "/www/p", "/www/s"} {
 		os.WriteFile(dir+f, []byte("ok\n"), 0o644)
@@ -222,7 +250,7 @@ http {
 		}
 		rules[ev.Result]++
 	}
-	for _, r := range []string{"sqli", "xss", "scanner", "custom", "bad-ua", "blacklist", "cc"} {
+	for _, r := range []string{"sqli", "xss", "scanner", "custom", "ua-list", "bad-ua", "blacklist", "cc"} {
 		if rules[r] == 0 {
 			t.Errorf("no %s entry in waf.log: %v", r, rules)
 		}
@@ -350,7 +378,7 @@ func TestWAFNginxSiteGone(t *testing.T) {
 	dir := t.TempDir()
 	cfg := spec.WAFConfig{Sites: []spec.WAFSite{{ID: tid(9), Domain: "gone.test", Enabled: true, Mode: "block", CC: spec.WAFCC{Enabled: true, Rate: 5, Burst: 10}}}}
 	os.MkdirAll(dir+"/waf/sites", 0o755)
-	for _, f := range []string{"white.conf", "black.conf", "bans.conf", "geo.conf", "goodbots.conf"} {
+	for _, f := range []string{"white.conf", "black.conf", "bans.conf", "geo.conf", "feeds.conf", "goodbots.conf"} {
 		os.WriteFile(dir+"/waf/"+f, nil, 0o644)
 	}
 	conf := fmt.Sprintf(`pid %[1]s/nginx.pid;
@@ -366,7 +394,7 @@ http {
         include %[1]s/waf/sites/new.test.con[f];
     }
 }
-`, dir, strings.ReplaceAll(RenderWAFHTTP(cfg), wafDir, dir+"/waf"))
+`, dir, strings.ReplaceAll(RenderWAFHTTP(cfg, ""), wafDir, dir+"/waf"))
 	os.WriteFile(dir+"/nginx.conf", []byte(conf), 0o644)
 	if out, err := exec.Command(bin, "-t", "-e", "stderr", "-p", dir, "-c", dir+"/nginx.conf").CombinedOutput(); err != nil {
 		t.Fatalf("nginx -t: %v\n%s\n%s", err, out, conf)

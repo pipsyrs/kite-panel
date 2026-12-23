@@ -309,7 +309,7 @@ var logrotatePath = "/etc/logrotate.d/kitepanel" // tests point this elsewhere
 // reopen they kept writing to the rotated file, and lost every line once it was compressed. A reload makes
 // the master (root) open the new files for fresh workers.
 func logrotateConf(days int) string {
-	return managedHeader + `/var/log/kitepanel/sites/*/access.log /var/log/kitepanel/sites/*/error.log /var/log/kitepanel/sites/*/waf.log {
+	return managedHeader + `/var/log/kitepanel/sites/*/access.log /var/log/kitepanel/sites/*/error.log /var/log/kitepanel/sites/*/waf.log /var/log/kitepanel/sites/*/perf.log {
     daily
     rotate ` + strconv.Itoa(days) + `
     maxage ` + strconv.Itoa(days) + `

@@ -11,7 +11,7 @@ import { WorldMap, countryName, countryPoint, flag } from './worldmap'
 // Live attack map: the agent streams what the WAF logs every 2 seconds ("waf.live"),
 // each event is drawn as an arc from its country to the server.
 
-interface LiveEvent {
+export interface LiveEvent {
   t: number
   ip: string
   country?: string
@@ -52,7 +52,7 @@ function arcPath(a: [number, number], b: [number, number]) {
 }
 
 
-export function LiveAttackMap({ counts, block }: { counts: Record<string, number>; block: (ip: string) => void }) {
+export function LiveAttackMap({ counts, block, onOpen }: { counts: Record<string, number>; block: (ip: string) => void; onOpen: (e: LiveEvent) => void }) {
   const t = useT()
   const where = useApi<{ country: string; geo: boolean }>('/waf/live')
   const server = where.data?.country ? countryPoint(where.data.country) : null
@@ -178,9 +178,9 @@ export function LiveAttackMap({ counts, block }: { counts: Record<string, number
                 <li key={e.id} className="flex items-start gap-3 px-5 py-2.5">
                   <span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: ruleColor(e.rule) }} aria-hidden />
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium">
+                    <button type="button" className="text-left text-[13px] font-medium hover:underline" onClick={() => onOpen(e)}>
                       {tt(ruleLabels[e.rule]) ?? e.rule}
-                    </div>
+                    </button>
                     <div className="font-mono text-xs wrap-anywhere text-muted">
                       {e.method} {e.path}
                     </div>

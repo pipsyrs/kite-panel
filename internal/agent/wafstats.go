@@ -11,6 +11,8 @@ import (
 	"math/rand/v2"
 	"os"
 	"sort"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -57,6 +59,34 @@ func accessTime(line []byte) int64 {
 	return t.Unix()
 }
 
+// accessResult reads the status and body size that follow the request in a combined log line.
+// nginx writes a quote inside the request as \x22, so the next quote always closes it.
+func accessResult(line []byte) (status int, size int64) {
+	i := bytes.IndexByte(line, '"')
+	if i < 0 {
+		return 0, 0
+	}
+	j := bytes.IndexByte(line[i+1:], '"')
+	if j < 0 {
+		return 0, 0
+	}
+	f := bytes.Fields(line[i+j+2:])
+	if len(f) < 2 {
+		return 0, 0
+	}
+	status, _ = strconv.Atoi(string(f[0]))
+	size, _ = strconv.ParseInt(string(f[1]), 10, 64)
+	return status, max(size, 0)
+}
+
+// perfLine reads "$msec $request_time".
+func perfLine(line []byte) (t, ms int64, ok bool) {
+	a, b, _ := strings.Cut(string(line), " ")
+	at, err1 := strconv.ParseFloat(a, 64)
+	took, err2 := strconv.ParseFloat(b, 64)
+	return int64(at), int64(took * 1000), err1 == nil && err2 == nil && at > 0 && took >= 0
+}
+
 // Lines per chunk (vars: tests shrink them). Visitors choose how long a line is, so a chunk
 // of events also stops at maxPageBytes.
 var ingestWAFLines, ingestAccessLines = 5_000, 200_000
@@ -75,7 +105,7 @@ func (r *RPC) wafIngest(_ context.Context, req protocol.Request) (any, error) {
 	if err := params(req, &q); err != nil {
 		return nil, err
 	}
-	if !spec.ValidDomain(q.Domain) || (q.Kind != "waf" && q.Kind != "access") || q.File < 0 || q.File > ingestMaxFile || q.Skip < 0 || q.Offset < 0 {
+	if !spec.ValidDomain(q.Domain) || (q.Kind != "waf" && q.Kind != "access" && q.Kind != "perf") || q.File < 0 || q.File > ingestMaxFile || q.Skip < 0 || q.Offset < 0 {
 		return nil, userErr("invalid request")
 	}
 	if r.DryRun {
@@ -87,7 +117,7 @@ func (r *RPC) wafIngest(_ context.Context, req protocol.Request) (any, error) {
 func (r *RPC) wafBansList(_ context.Context, _ protocol.Request) (any, error) {
 	bans := wafBans.list()
 	if r.DryRun && len(bans) == 0 {
-		bans = []WAFBan{{IP: "203.0.113.7", Until: time.Now().Add(37 * time.Minute).Unix(), Hits: 212, Site: "example.com"}}
+		bans = []WAFBan{{IP: "203.0.113.7", Since: time.Now().Truncate(time.Hour).Unix(), Rule: "scanner", Until: time.Now().Add(37 * time.Minute).Unix(), Hits: 212, Site: "example.com"}}
 	}
 	return map[string]any{"bans": bans, "geo": geoDB.load() || r.DryRun}, nil
 }
@@ -103,8 +133,8 @@ type chunk struct {
 
 func newChunk(kind string) *chunk {
 	c := &chunk{out: &protocol.WAFIngest{}, kind: kind, geo: geoDB.load(), index: map[string]int{}}
-	if kind == "access" {
-		c.out.Counts = map[int64]int{}
+	if kind != "waf" {
+		c.out.Counts, c.out.Traffic = map[int64]int{}, map[int64]protocol.WAFTraffic{}
 	}
 	return c
 }
@@ -118,7 +148,32 @@ func (c *chunk) add(line []byte) bool {
 func (c *chunk) take(line []byte) {
 	if c.kind == "access" {
 		if t := accessTime(line); t > 0 {
-			c.out.Counts[t-t%protocol.WAFIngestBucket]++
+			t -= t % protocol.WAFIngestBucket
+			c.out.Counts[t]++
+			tr := c.out.Traffic[t]
+			status, size := accessResult(line)
+			tr.Bytes += size
+			switch status / 100 {
+			case 2:
+				tr.S2++
+			case 3:
+				tr.S3++
+			case 4:
+				tr.S4++
+			case 5:
+				tr.S5++
+			}
+			c.out.Traffic[t] = tr
+		}
+		return
+	}
+	if c.kind == "perf" {
+		if t, ms, ok := perfLine(line); ok {
+			t -= t % protocol.WAFIngestBucket
+			tr := c.out.Traffic[t]
+			tr.Millis += ms
+			tr.Samples++
+			c.out.Traffic[t] = tr
 		}
 		return
 	}
@@ -132,7 +187,7 @@ func (c *chunk) take(line []byte) {
 		c.out.Events[i].Hits++
 		return
 	}
-	ev := protocol.WAFIngestEvent{T: e.Time, IP: e.IP, Rule: e.Result, Method: e.Method, Path: path, Status: e.Status, UA: ua, Hits: 1}
+	ev := protocol.WAFIngestEvent{T: e.Time, IP: e.IP, Rule: e.Result, RuleID: e.Rule, Method: e.Method, Path: path, Status: e.Status, UA: ua, Hits: 1}
 	if c.geo {
 		ev.Country = geoDB.country(e.IP)
 	}
@@ -151,7 +206,7 @@ func truncStr(s string, n int) string {
 func ingest(q protocol.WAFIngestReq) (*protocol.WAFIngest, error) {
 	base := wafIngestRoot + "/" + q.Domain + "/" + q.Kind + ".log"
 	limit := ingestWAFLines
-	if q.Kind == "access" {
+	if q.Kind != "waf" {
 		limit = ingestAccessLines
 	}
 	c := newChunk(q.Kind)
@@ -319,10 +374,16 @@ func fakeIngest(q protocol.WAFIngestReq, now time.Time) *protocol.WAFIngest {
 	rng := rand.New(rand.NewPCG(uint64(len(q.Domain)), 7))
 	start := now.Unix() - 30*86400
 	start -= start % protocol.WAFIngestBucket
-	if q.Kind == "access" {
-		out.Counts = map[int64]int{}
+	if q.Kind != "waf" {
+		out.Counts, out.Traffic = map[int64]int{}, map[int64]protocol.WAFTraffic{}
 		for t := start; t <= now.Unix(); t += protocol.WAFIngestBucket {
-			out.Counts[t] = 20 + rng.IntN(40)
+			n := 20 + rng.IntN(40)
+			if q.Kind == "perf" {
+				out.Traffic[t] = protocol.WAFTraffic{Millis: int64(n * (60 + rng.IntN(80)) / 10), Samples: n / 10}
+				continue
+			}
+			out.Counts[t] = n
+			out.Traffic[t] = protocol.WAFTraffic{Bytes: int64(n) * 18_000, S2: n * 8 / 10, S3: n / 10, S4: n - n*8/10 - n/10}
 		}
 		return out
 	}

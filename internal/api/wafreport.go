@@ -155,6 +155,20 @@ func csvSafe(v string) string {
 	return v
 }
 
+// writeCSV sends rows as a download, with every value made safe for spreadsheets.
+func writeCSV(w http.ResponseWriter, name string, rows [][]string) {
+	var buf bytes.Buffer
+	cw := csv.NewWriter(&buf)
+	for _, row := range rows {
+		for i := range row {
+			row[i] = csvSafe(row[i])
+		}
+		_ = cw.Write(row)
+	}
+	cw.Flush()
+	sendFile(w, name, "text/csv; charset=utf-8", buf.Bytes())
+}
+
 // writeWAFCSV writes one table: section, period, website, key, country, requests, blocked.
 func writeWAFCSV(buf *bytes.Buffer, rep *wafReport) {
 	buf.WriteString("\ufeff") // spreadsheets read UTF-8 with a byte order mark

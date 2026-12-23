@@ -30,6 +30,7 @@ type WAFEvent struct {
 	IP      string `json:"ip"`
 	Country string `json:"country,omitempty"`
 	Rule    string `json:"result,omitempty"`
+	RuleID  string `json:"rule_id,omitempty"`
 	Method  string `json:"method,omitempty"`
 	Path    string `json:"path,omitempty"`
 	Status  int    `json:"status,omitempty"`
@@ -41,6 +42,15 @@ type WAFEvent struct {
 type WAFChunk struct {
 	Events   []WAFEvent
 	Requests map[int64]int
+	Traffic  map[int64]WAFTraffic
+}
+
+// WAFTraffic sums up requests: bytes sent, answers by class, sampled response times.
+type WAFTraffic struct {
+	Bytes          int64
+	S2, S3, S4, S5 int
+	Millis         int64
+	Samples        int
 }
 
 // WAFImport is the progress through one rotated copy during the first import.
@@ -116,7 +126,7 @@ func (s *Store) SaveWAFChunk(ctx context.Context, site, kind string, ch WAFChunk
 	}
 	keys := map[kk]int{}
 	if len(ch.Events) > 0 {
-		ins, err := tx.PrepareContext(ctx, `INSERT INTO waf_events(site, t, ip, country, rule, method, path, status, ua, hits) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+		ins, err := tx.PrepareContext(ctx, `INSERT INTO waf_events(site, t, ip, country, rule, method, path, status, ua, hits, rule_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
 		if err != nil {
 			return err
 		}
@@ -133,7 +143,7 @@ func (s *Store) SaveWAFChunk(ctx context.Context, site, kind string, ch WAFChunk
 				stored[day] = n
 			}
 			if n < WAFKeepEvents {
-				if _, err := ins.ExecContext(ctx, site, e.Time, e.IP, e.Country, e.Rule, e.Method, e.Path, e.Status, e.UA, e.Hits); err != nil {
+				if _, err := ins.ExecContext(ctx, site, e.Time, e.IP, e.Country, e.Rule, e.Method, e.Path, e.Status, e.UA, e.Hits, e.RuleID); err != nil {
 					return err
 				}
 				stored[day] = n + 1
@@ -142,6 +152,9 @@ func (s *Store) SaveWAFChunk(ctx context.Context, site, kind string, ch WAFChunk
 			h := e.Time - e.Time%WAFHour
 			keys[kk{h, "rule", e.Rule, ""}] += e.Hits
 			keys[kk{h, "ip", e.IP, e.Country}] += e.Hits
+			if e.RuleID != "" {
+				keys[kk{h, "custom", e.RuleID, ""}] += e.Hits
+			}
 			if e.Country != "" {
 				keys[kk{h, "country", e.Country, ""}] += e.Hits
 			}
@@ -160,6 +173,14 @@ func (s *Store) SaveWAFChunk(ctx context.Context, site, kind string, ch WAFChunk
 	}
 	for t, n := range blocked {
 		if _, err := series.ExecContext(ctx, site, WAFFine, t, 0, n); err != nil {
+			return err
+		}
+	}
+	for t, x := range ch.Traffic {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO waf_series(site, span, t, bytes, s2, s3, s4, s5, millis, samples) VALUES(?,?,?,?,?,?,?,?,?,?)
+			ON CONFLICT(site, span, t) DO UPDATE SET bytes=bytes+excluded.bytes, s2=s2+excluded.s2, s3=s3+excluded.s3, s4=s4+excluded.s4,
+				s5=s5+excluded.s5, millis=millis+excluded.millis, samples=samples+excluded.samples`,
+			site, WAFFine, t-t%WAFFine, x.Bytes, x.S2, x.S3, x.S4, x.S5, x.Millis, x.Samples); err != nil {
 			return err
 		}
 	}
@@ -202,7 +223,7 @@ func (s *Store) FoldWAF(ctx context.Context, now int64) error {
 		cut        int64
 		keys, sums string
 	}{
-		{"waf_series", WAFFine, WAFHour, hourCut, "site", "SUM(requests), SUM(blocked)"},
+		{"waf_series", WAFFine, WAFHour, hourCut, "site", "SUM(requests), SUM(blocked), SUM(bytes), SUM(s2), SUM(s3), SUM(s4), SUM(s5), SUM(millis), SUM(samples)"},
 		{"waf_keys", WAFHour, WAFDay, dayCut, "site, kind, key", "SUM(n), MAX(extra)"},
 	} {
 		var first sql.NullInt64
@@ -227,7 +248,9 @@ func (s *Store) foldWindow(ctx context.Context, table string, from, to, start, e
 		return err
 	}
 	defer tx.Rollback()
-	cols, set := "site, span, t, requests, blocked", "requests=requests+excluded.requests, blocked=blocked+excluded.blocked"
+	cols := "site, span, t, requests, blocked, bytes, s2, s3, s4, s5, millis, samples"
+	set := "requests=requests+excluded.requests, blocked=blocked+excluded.blocked, bytes=bytes+excluded.bytes, s2=s2+excluded.s2, " +
+		"s3=s3+excluded.s3, s4=s4+excluded.s4, s5=s5+excluded.s5, millis=millis+excluded.millis, samples=samples+excluded.samples"
 	conflict := "site, span, t"
 	if table == "waf_keys" {
 		cols, set = "site, span, t, kind, key, n, extra", "n=n+excluded.n, extra=CASE WHEN excluded.extra='' THEN extra ELSE excluded.extra END"
@@ -290,6 +313,14 @@ type WAFBucket struct {
 	T        int64 `json:"t"`
 	Requests int   `json:"requests"`
 	Blocked  int   `json:"blocked"`
+	Bytes    int64 `json:"bytes"`
+	S2       int   `json:"s2"`
+	S3       int   `json:"s3"`
+	S4       int   `json:"s4"`
+	S5       int   `json:"s5"`
+	Millis   int64 `json:"-"`
+	Samples  int   `json:"-"`
+	Avg      *int  `json:"avg"` // milliseconds; null = no sample
 }
 
 type WAFCount struct {
@@ -312,7 +343,7 @@ func inSites(sites []string) (string, []any) {
 // WAFSeries sums requests and blocks per bucket from since on.
 func (s *Store) WAFSeries(ctx context.Context, sites []string, since, bucket int64) ([]WAFBucket, error) {
 	where, args := inSites(sites)
-	rows, err := s.DB.QueryContext(ctx, `SELECT t - t % ? AS b, SUM(requests), SUM(blocked) FROM waf_series WHERE `+where+` AND t>=? GROUP BY b ORDER BY b`,
+	rows, err := s.DB.QueryContext(ctx, `SELECT t - t % ? AS b, SUM(requests), SUM(blocked), SUM(bytes), SUM(s2), SUM(s3), SUM(s4), SUM(s5), SUM(millis), SUM(samples) FROM waf_series WHERE `+where+` AND t>=? GROUP BY b ORDER BY b`,
 		append(append([]any{bucket}, args...), since)...)
 	if err != nil {
 		return nil, err
@@ -321,12 +352,24 @@ func (s *Store) WAFSeries(ctx context.Context, sites []string, since, bucket int
 	var out []WAFBucket
 	for rows.Next() {
 		var b WAFBucket
-		if err := rows.Scan(&b.T, &b.Requests, &b.Blocked); err != nil {
+		if err := rows.Scan(&b.T, &b.Requests, &b.Blocked, &b.Bytes, &b.S2, &b.S3, &b.S4, &b.S5, &b.Millis, &b.Samples); err != nil {
 			return nil, err
+		}
+		if b.Samples > 0 {
+			avg := int(b.Millis / int64(b.Samples))
+			b.Avg = &avg
 		}
 		out = append(out, b)
 	}
 	return out, rows.Err()
+}
+
+// WAFTotals sums requests and blocks in [from, to).
+func (s *Store) WAFTotals(ctx context.Context, sites []string, from, to int64) (requests, blocked int, err error) {
+	where, args := inSites(sites)
+	err = s.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(requests),0), COALESCE(SUM(blocked),0) FROM waf_series WHERE `+where+` AND t>=? AND t<?`,
+		append(args, from, to)...).Scan(&requests, &blocked)
+	return requests, blocked, err
 }
 
 // WAFSiteTotals counts blocks per website from since on.
@@ -380,8 +423,7 @@ type WAFEventFilter struct {
 	Offset int
 }
 
-// ListWAFEvents pages events newest first; total stops counting at WAFMaxSeek (capped).
-func (s *Store) ListWAFEvents(ctx context.Context, f WAFEventFilter) (out []WAFEvent, total int, capped bool, err error) {
+func wafWhere(f WAFEventFilter) (string, []any) {
 	where, args := inSites(f.Sites)
 	where += " AND t>=?"
 	args = append(args, f.Since)
@@ -390,17 +432,23 @@ func (s *Store) ListWAFEvents(ctx context.Context, f WAFEventFilter) (out []WAFE
 		args = append(args, f.Rule)
 	}
 	if f.Q != "" {
-		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.Q) + "%"
+		like := likePattern(f.Q)
 		where += ` AND (ip LIKE ? ESCAPE '\' OR path LIKE ? ESCAPE '\' OR site LIKE ? ESCAPE '\' OR ua LIKE ? ESCAPE '\' OR country LIKE ? ESCAPE '\')`
 		args = append(args, like, like, like, like, like)
 	}
+	return where, args
+}
+
+// ListWAFEvents pages events newest first; total stops counting at WAFMaxSeek (capped).
+func (s *Store) ListWAFEvents(ctx context.Context, f WAFEventFilter) (out []WAFEvent, total int, capped bool, err error) {
+	where, args := wafWhere(f)
 	if err = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1 FROM waf_events WHERE `+where+` LIMIT ?)`, append(args, WAFMaxSeek+1)...).Scan(&total); err != nil {
 		return nil, 0, false, err
 	}
 	if total > WAFMaxSeek {
 		total, capped = WAFMaxSeek, true
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, site, t, ip, country, rule, method, path, status, ua, hits FROM waf_events WHERE `+where+
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, site, t, ip, country, rule, rule_id, method, path, status, ua, hits FROM waf_events WHERE `+where+
 		` ORDER BY t DESC, id DESC LIMIT ? OFFSET ?`, append(args, f.Limit, f.Offset)...)
 	if err != nil {
 		return nil, 0, false, err
@@ -409,7 +457,7 @@ func (s *Store) ListWAFEvents(ctx context.Context, f WAFEventFilter) (out []WAFE
 	out = []WAFEvent{}
 	for rows.Next() {
 		var e WAFEvent
-		if err = rows.Scan(&e.ID, &e.Site, &e.Time, &e.IP, &e.Country, &e.Rule, &e.Method, &e.Path, &e.Status, &e.UA, &e.Hits); err != nil {
+		if err = rows.Scan(&e.ID, &e.Site, &e.Time, &e.IP, &e.Country, &e.Rule, &e.RuleID, &e.Method, &e.Path, &e.Status, &e.UA, &e.Hits); err != nil {
 			return nil, 0, false, err
 		}
 		out = append(out, e)

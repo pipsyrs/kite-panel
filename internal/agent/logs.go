@@ -61,6 +61,7 @@ type LogEntry struct {
 	UA      string `json:"ua,omitempty"`
 	User    string `json:"user,omitempty"`
 	Result  string `json:"result,omitempty"` // ssh: success | failed; waf: rule
+	Rule    string `json:"rule,omitempty"`   // waf: id of the custom or region rule
 	Auth    string `json:"auth,omitempty"`   // ssh method
 	Host    string `json:"host,omitempty"`
 	Unit    string `json:"unit,omitempty"`
@@ -287,12 +288,13 @@ func parseWAFLine(line []byte) LogEntry {
 		U    string  `json:"u"`
 		S    int     `json:"s"`
 		R    string  `json:"r"`
+		ID   string  `json:"id"`
 		UA   string  `json:"ua"`
 	}
 	if json.Unmarshal(line, &w) != nil {
 		return LogEntry{Raw: clip(string(line))}
 	}
-	return LogEntry{Time: int64(w.T), IP: w.IP, Host: w.Host, Method: w.M, Path: clip(w.U), Status: w.S, Result: w.R, UA: clip(w.UA)}
+	return LogEntry{Time: int64(w.T), IP: w.IP, Host: w.Host, Method: w.M, Path: clip(w.U), Status: w.S, Result: w.R, Rule: w.ID, UA: clip(w.UA)}
 }
 
 // --- journald ---
