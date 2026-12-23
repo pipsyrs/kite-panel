@@ -9,6 +9,19 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.35.0] - 2026-12-23
+
+### Added
+- **Restart button in the top bar.** Restart panel or Restart server, each after a confirmation that says what goes offline, and your password. Refused while a task or a panel update is running; recorded in the audit log. Owners and admins only.
+- **Dashboard overview.** Up to six modules of your choice instead of the four fixed counters: websites, FTP, databases, security risks, memo, monitoring, WAF, SSH logins, certificates, alerts, uptime checks, processes, cron jobs and services. Each opens its page; drag them (or use the arrow keys) to reorder. Saved per user.
+- **Traffic details on the dashboard**: upstream, downstream, total sent and total received since the server started.
+- **New Monitoring page**: load average (usage and 1/5/15 minutes), CPU, memory, disk I/O (speed, count, wait), network I/O per interface, and swap. Each chart shows yesterday, today, the last 7 days or your own dates, and can be zoomed by dragging or with the slider below it, and opened full screen. Turn recording on or off, choose how many days to keep, see its size and clear it.
+
+### Changed
+- Alerts, uptime checks and processes left the Monitoring page: open them from the dashboard overview or the search. Notifications and alert rules are now in Settings → Notifications. Old links lead there.
+- Log lists show the whole text and wrap it instead of cutting it off. Longer log lines (16 KB), request addresses (4 KB) and user agents (1 KB) are kept; entries stored before this version stay as they were.
+- Load 5/15, swap and disk history start with this version.
+
 ## [0.34.0] - 2026-12-21
 
 ### Security
