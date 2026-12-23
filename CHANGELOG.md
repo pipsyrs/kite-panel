@@ -9,6 +9,31 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.38.0] - 2026-12-24
+
+### Added
+- **Change the encryption key**: `sudo kitepanel rotate-key` encrypts every stored password and token with a new key. A change that is cut off is finished or undone at the next start.
+- Guides: [user guide](docs/USER-GUIDE.md) in English and [Bahasa Indonesia](docs/PANDUAN.md), [admin guide](docs/ADMIN-GUIDE.md), [upgrade notes](docs/UPGRADE.md) and the [Logs API](docs/LOGS-API.md) with an OpenAPI description.
+- Releases carry a list of what is inside (SBOM, CycloneDX) and can be built again with exactly the same result.
+
+### Changed
+- An agent that is older than the panel is named as the reason when it cannot do something yet, with what to do.
+- **Much less memory.** The panel gives back the 64 MB each password check needs (about 20 MB instead of 150 MB after a start or sign-in), and the agent's country database is stored in less than half the space.
+- Grey texts have more contrast in both themes.
+
+### Fixed
+- **Webmail could not be published on a new install**: Roundcube 1.7 creates its database itself, which the panel took for an error.
+- `sudo kitepanel update` and the installer keep the version before, so it can be rolled back like an update in the panel.
+- The top bar was wider than the screen on tablets and small laptops (768 to 1100 px). The theme switch is in the account menu there.
+- The agent waited up to a minute before it connected again after the panel restarted; now at most 10 seconds.
+- **A failed database update no longer stops the panel.** All steps are applied together or not at all, and the panel starts the previous version again by itself.
+- After a full restore on a new server, PHP could fail for every website because of settings for phpMyAdmin or webmail that were not installed there.
+
+### Security
+- **The webmail runs as its own system user** with its own PHP pool, so a flaw in it cannot reach phpMyAdmin's sessions, and the other way round. This happens by itself; webmail users sign in again.
+- The installer and `sudo kitepanel update` check the release's signature, not only its checksum, as updates in the panel already did.
+- Signing in with a disabled user answered faster than with an unknown one, which told that the user exists.
+
 ## [0.37.2] - 2026-12-23
 
 ### Changed
