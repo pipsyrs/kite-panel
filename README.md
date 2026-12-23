@@ -64,7 +64,7 @@ then request the SSL certificate once the DNS change is live.
 | **Files and FTP** | File manager and editor, zip and tar.gz, SFTP and FTP/FTPS accounts locked to a website's folder |
 | **Mail** | Mailboxes with size limits, forwarders, catch-all, DKIM, a DNS check and Roundcube webmail |
 | **Backups** | Websites, databases, the panel or the whole server; manual or scheduled; full or partial restore; encrypted copies to S3-compatible storage or SFTP; import from Plesk |
-| **Monitoring** | Live and 30-day charts, uptime checks, processes, and alerts by email, Telegram or webhook |
+| **Monitoring** | Live charts and zoomable history (load, CPU, memory, disk, network, swap), a dashboard overview you arrange yourself, uptime checks, processes, and alerts by email, Telegram or webhook |
 | **WAF** | Blocks SQL injection, XSS, path traversal, scanners and bad bots; custom rules, rate limits, country blocking, automatic bans, attack map, monthly/yearly CSV and PDF reports |
 | **Server security** | UFW, SSH hardening, Fail2ban and a security score. The SSH and panel ports always stay reachable. |
 | **Login security** | Secret URL, two-factor login, captcha, throttling, IP allow-list, session list, audit log |
