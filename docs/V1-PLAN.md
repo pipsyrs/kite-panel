@@ -18,7 +18,9 @@ So the work for 1.0 is mostly stability, security and proof, with only the featu
 | Phase | Goal | Exit criteria |
 |---|---|---|
 | 0.34 – 0.35 | Hardening and real-world checks (below) | All **Must** items done |
-| 0.36 | Freeze: no new features, only fixes, docs and tests | Two weeks without a new High/Critical bug |
+| 0.36 | WAF: overview, website table, block records, lists, regions, traffic limits, custom rules | Audited, old settings carried over |
+| 0.37 | Security Center with a malware scanner for the whole server | Audited |
+| 0.38 | Freeze: no new features, only fixes, docs and tests | Two weeks without a new High/Critical bug |
 | 1.0.0-rc.1 … rc.n | Public release candidates, upgrade tests from 0.2x / 0.3x | Upgrade matrix green, external audit closed |
 | 1.0.0 | Stable | Release checklist (end of this file) |
 
