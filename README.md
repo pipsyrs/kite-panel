@@ -83,8 +83,8 @@ SHA-256 checks, end-of-life dates and optional automatic security updates.
 
 Click the version number in the panel, then **Check for updates**. Updates are signed and checked before
 they are installed. Use **Roll back** to return to the previous version. If the database cannot be updated, the
-panel returns to the previous version by itself. From 0.27 or older, run the installer again instead; see the
-[upgrade notes](docs/UPGRADE.md).
+panel returns to the previous version by itself. Versions before 0.30.0 are end of life; see the
+[upgrade notes](docs/UPGRADE.md#end-of-life-versions-before-0300).
 
 ## Locked out or panel down?
 

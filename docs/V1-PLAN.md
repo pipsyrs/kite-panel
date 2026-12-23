@@ -21,7 +21,7 @@ So the work for 1.0 is mostly stability, security and proof, with only the featu
 | 0.36 | WAF: overview, website table, block records, lists, regions, traffic limits, custom rules | Audited, old settings carried over |
 | 0.37 | Security Center with a malware scanner for the whole server | Audited |
 | 0.38 | Freeze: no new features, only fixes, docs and tests | Two weeks without a new High/Critical bug |
-| 1.0.0-rc.1 … rc.n | Public release candidates, upgrade tests from 0.2x / 0.3x | Upgrade matrix green, external audit closed |
+| 1.0.0-rc.1 … rc.n | Public release candidates, upgrade tests from 0.3x | Upgrade matrix green, external audit closed |
 | 1.0.0 | Stable | Release checklist (end of this file) |
 
 ## Must (blocks 1.0)
@@ -34,7 +34,7 @@ So the work for 1.0 is mostly stability, security and proof, with only the featu
 5. ✅ *(0.38, `kitepanel rotate-key`)* **Secrets at rest**: document and test key rotation for the panel's encryption key (sealed DB passwords, off-site credentials, app environments).
 
 ### Stability and upgrades
-6. 🔶 *(0.38: `scripts/upgrade-test.mjs`, run by hand in containers; not in CI yet)* **Upgrade test matrix in CI**: install 0.25, 0.30 and 0.33, create websites, databases, mail, backups, then update to the candidate and check that everything still works (and roll back).
+6. 🔶 *(0.38: `scripts/upgrade-test.mjs`, run by hand in containers; not in CI yet)* **Upgrade test matrix in CI**: install 0.30 and 0.33, create websites, databases, mail, backups, then update to the candidate and check that everything still works (and roll back).
 7. **Integration tests on real systems** (VMs per supported OS): App Store installs, website types, SSL with a test ACME server, mail, backups and restores, WAF.
 8. ✅ *(0.38)* **Migration safety**: every store migration tested on a copy of an old database; a failed migration leaves the old version running.
 9. ✅ *(0.38)* **Agent / panel version skew**: a newer panel works with an agent one minor older (during self-update) and says clearly when it cannot.
@@ -77,7 +77,7 @@ So the work for 1.0 is mostly stability, security and proof, with only the featu
 
 - [ ] All **Must** items done and tested
 - [ ] External audit report closed (no open High/Critical)
-- [ ] Upgrade matrix green from 0.25, 0.30, 0.33 and every rc
+- [ ] Upgrade matrix green from 0.30, 0.33 and every rc
 - [ ] Integration tests green on every supported OS and architecture
 - [ ] Docs published (user guide EN/ID, admin guide, API reference, upgrade notes)
 - [ ] CHANGELOG 1.0.0 with the compatibility promise

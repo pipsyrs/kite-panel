@@ -3,6 +3,16 @@
 Please report vulnerabilities privately through GitHub Security Advisories
 ("Report a vulnerability" on the repository's Security tab). Do not open public issues for security bugs.
 
+## Supported versions
+
+| Version | Status |
+|---|---|
+| Latest release | Gets security and bug fixes |
+| 0.30.0 or later | Update to the latest release to get fixes |
+| Before 0.30.0 | **End of life**: no fixes, and updates from them are not tested |
+
+Leaving an old version: see the [upgrade notes](docs/UPGRADE.md#end-of-life-versions-before-0300).
+
 ## Design notes
 
 - The controller runs as an unprivileged `kitepanel` user under a hardened systemd unit (no capabilities except binding low ports, `ProtectProc=invisible`, `MemoryDenyWriteExecute`, `SystemCallFilter=@system-service`, restricted address families and namespaces).
