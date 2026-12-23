@@ -230,7 +230,7 @@ func (e *Executor) Do(ctx context.Context, job protocol.Job) (json.RawMessage, e
 		}
 		return nil, e.ServiceControl(ctx, s)
 	}
-	return nil, fmt.Errorf("unknown action %q", job.Action)
+	return nil, fmt.Errorf(protocol.UnknownAction+" %q", job.Action)
 }
 
 // serviceName resolves an installed app's systemd unit from the catalog.

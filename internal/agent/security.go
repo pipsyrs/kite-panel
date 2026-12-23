@@ -629,7 +629,7 @@ func (f *fakeSecurity) handle(kind string, q secReq) (any, error) {
 		f.banned = slices.DeleteFunc(f.banned, func(s string) bool { return s == q.IP })
 		return map[string]any{"ok": true}, nil
 	}
-	return nil, userErr("unknown request")
+	return nil, userErr(protocol.UnknownRequest)
 }
 
 func (f *fakeSecurity) apply(j spec.SecurityJob) {

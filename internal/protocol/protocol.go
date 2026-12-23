@@ -224,6 +224,12 @@ type Request struct {
 	Params json.RawMessage `json:"params,omitempty"` // kind-specific input
 }
 
+// Answers of an agent that is older than the panel and does not know what it was asked.
+const (
+	UnknownRequest = "unknown request"
+	UnknownAction  = "unknown action"
+)
+
 type Response struct {
 	Error string          `json:"error,omitempty"`
 	Data  json.RawMessage `json:"data,omitempty"`

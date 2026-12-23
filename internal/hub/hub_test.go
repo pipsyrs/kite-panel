@@ -348,3 +348,35 @@ func TestRecentMetrics(t *testing.T) {
 		t.Fatal("samples of another server")
 	}
 }
+
+// An agent older than the panel does not know newer jobs: the user is told to update it.
+func TestOldAgent(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	sv := &store.Server{Name: "a"}
+	_ = st.CreateServer(ctx, sv)
+	j := &store.Job{ServerID: sv.ID, Action: "new.job", Params: "{}"}
+	_ = st.CreateJob(ctx, j)
+	h := New(st)
+	a := &agentConn{serverID: sv.ID, send: make(chan []byte, 1)}
+	h.agents[sv.ID] = a
+
+	go func() {
+		var req protocol.Envelope
+		_ = json.Unmarshal(<-a.send, &req)
+		raw, _ := json.Marshal(protocol.Response{Error: protocol.UnknownRequest})
+		h.handleAgent(ctx, a, "", protocol.Envelope{Type: protocol.TypeResponse, ID: req.ID, Data: raw})
+	}()
+	if r, err := h.Request(ctx, sv.ID, protocol.Request{Kind: "new.request"}); err != nil || r.Error != oldAgent {
+		t.Fatalf("request: %q %v", r.Error, err)
+	}
+	raw, _ := json.Marshal(protocol.JobResult{Error: protocol.UnknownAction + ` "new.job"`})
+	h.handleAgent(ctx, a, "", protocol.Envelope{Type: protocol.TypeJobResult, ID: j.ID, Data: raw})
+	if got, _ := st.JobByID(ctx, j.ID); got.Error != oldAgent {
+		t.Fatalf("job: %q", got.Error)
+	}
+}

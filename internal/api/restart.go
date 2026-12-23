@@ -44,9 +44,6 @@ func (s *Server) restart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, code, msg := s.agentFS(r.Context(), protocol.ReqReboot, map[string]any{})
-	if msg == "unknown request" {
-		code, msg = 409, "the server agent is too old to restart the server: update it first"
-	}
 	if code != 0 {
 		writeErr(w, code, msg)
 		return
