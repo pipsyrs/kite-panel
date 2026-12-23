@@ -1,21 +1,26 @@
 # Upgrade notes
 
-You can update from any version since 0.25 straight to the latest one; you do not have to install the versions in
-between. Updates from 0.25.0, 0.30.0 and 0.33.0 are tested with websites, databases, cron jobs and backups
-(`scripts/upgrade-test.mjs`).
+You can update from 0.30 or later straight to the latest version; you do not have to install the versions in between.
+Updates from 0.30.0 and 0.33.0 are tested with websites, databases, cron jobs and backups (`scripts/upgrade-test.mjs`).
+
+## End of life: versions before 0.30.0
+
+Versions before 0.30.0 are no longer supported: they get no fixes, and updates from them are no longer tested. Servers
+that still run one keep working, but should move to the latest version soon:
+
+1. Make a **full server** backup and download it.
+2. Run the installer once on the server. Use it instead of the update button: versions before 0.28 refuse newer
+   releases, because the key that signs them changed.
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/pipsyrs/kite-panel/main/scripts/install.sh | sudo bash
+   ```
 
 ## Before you update
 
 1. Make a **full server** backup and download it.
 2. Check that no task is running (**Activity**).
-3. Update:
-   - **From 0.28 or later**: in the panel (click the version number), or `sudo kitepanel update` on the server.
-   - **From 0.27 or older**: run the installer once on the server. The key that signs releases changed in 0.28, so
-     these versions refuse newer releases in the panel. Your data, websites, port and logins are kept.
-
-     ```bash
-     curl -fsSL https://raw.githubusercontent.com/pipsyrs/kite-panel/main/scripts/install.sh | sudo bash
-     ```
+3. Update in the panel (click the version number), or run `sudo kitepanel update` on the server.
 
 If the new version does not work for you: `sudo kitepanel rollback`.
 
@@ -29,7 +34,6 @@ Everything here happens by itself unless it says **you**.
 | 0.36 | Blocked countries and URL/user agent rules of a website move to **WAF → Region** and **Custom rules**. New protections stay off on websites that already use the WAF: **you** turn them on there or under **Global**. |
 | 0.35 | Alerts, uptime checks and processes are opened from the dashboard or the search (Ctrl+K). Notifications are in **Settings**. |
 | 0.34 | A database whose password the panel does not know must get a new password (**Databases**) before **you** can restore it. Update the password in the website's configuration too. |
-| 0.28 | Websites can use Apache or Caddy. Existing ones stay on Nginx. |
 
 Every change is in the [changelog](../CHANGELOG.md).
 

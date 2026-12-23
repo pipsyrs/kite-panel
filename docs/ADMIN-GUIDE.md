@@ -42,9 +42,9 @@ What protects you:
 An agent that is older than the panel keeps working. If it is asked for something it does not know yet, the panel
 says that the agent must be updated.
 
-**From 0.27 or older**, the panel cannot update itself; run the installer once. See the [upgrade notes](UPGRADE.md).
+**Versions before 0.30.0 are end of life.** Run the installer once to leave them; see the [upgrade notes](UPGRADE.md#end-of-life-versions-before-0300).
 
-`sudo kitepanel update X.Y.Z` installs a certain version, 0.28.0 or later.
+`sudo kitepanel update X.Y.Z` installs a certain version, 0.30.0 or later.
 
 ## Ports
 

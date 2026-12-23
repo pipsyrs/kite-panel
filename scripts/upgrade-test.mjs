@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Upgrade test: installs a released version in a container, fills it, updates it to the current
 // build and checks that everything is still there and works.
-//   make dev-tarball && node scripts/upgrade-test.mjs 0.25.0 0.30.0 0.33.0 [--mail] [--keep] [--reuse]
+//   make dev-tarball && node scripts/upgrade-test.mjs 0.30.0 0.33.0 [--mail] [--keep] [--reuse]
 // --reuse goes on with the containers an earlier run kept before it updated them.
 // Needs Docker, the internet and the image of scripts/dev-server.sh. --mail also installs the
 // mail server with webmail and phpMyAdmin (versions from 0.33).

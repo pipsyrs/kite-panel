@@ -9,6 +9,11 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [Unreleased]
+
+### Changed
+- **Versions before 0.30.0 are end of life**: no more fixes, and updates from them are no longer tested. See the [upgrade notes](docs/UPGRADE.md#end-of-life-versions-before-0300).
+
 ## [0.38.0] - 2026-12-24
 
 ### Added
