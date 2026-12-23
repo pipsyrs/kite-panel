@@ -9,6 +9,20 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [Unreleased]
+
+### Added
+- **Security Center.** Security now opens with a score, its trend and what to do first.
+  - Risks: 20 checks of the firewall, SSH, accounts, system files, kernel settings, updates, websites and the WAF, repeated every hour. Repair one, or everything that is safe with one click; ignore what does not apply. Changes that could lock you out are never part of the one-click repair.
+  - **Malware scan of the whole server**: web shells, hidden PHP code, crypto miners, botnets, rootkits, reverse shells, system programs that differ from their package, suspicious tasks and running programs. Quick or whole-server, by hand or on a schedule (weekly by default), with the lowest priority; later scans read only new and changed files. Uses ClamAV too when it is installed.
+  - Findings are only reported. Files can go to a quarantine only root can read, and back.
+  - Website weaknesses: versions of WordPress, plugins, themes and Composer packages, debug mode, and backups, phpinfo pages or database tools anyone can open. Comparing versions with public vulnerability databases is off until you turn it on.
+- Alerts for new malware findings and new high security risks, sent to your notification channels.
+
+### Changed
+- The security card on the dashboard shows the score and counts malware and website weaknesses too.
+- Automatic security updates count as on only when they really run, not when their settings file exists.
+
 ## [0.36.0] - 2026-12-23
 
 ### Added
