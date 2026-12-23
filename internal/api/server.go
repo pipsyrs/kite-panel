@@ -315,18 +315,7 @@ func (s *Server) Handler() http.Handler {
 	p("POST /api/system/agent-update", auth.PermPanelUpdate, s.agentUpdate)
 
 	// Logs: the same handlers serve the panel (session) and the public API (read-only API keys).
-	logRoutes := map[string]http.HandlerFunc{
-		"/logs/panel":                             s.logPanel,
-		"/logs/sites":                             s.logSiteList,
-		"/logs/sites/{domain}/{log}":              s.logSite,
-		"/logs/ssh":                               s.logSSH,
-		"/logs/system":                            s.logSystemSources,
-		"/logs/system/{source}":                   s.logSystem,
-		"/logs/software":                          s.logSoftwareApps,
-		"/logs/software/{app}/{version}":          s.logSoftwareSources,
-		"/logs/software/{app}/{version}/{source}": s.logSoftware,
-	}
-	for path, h := range logRoutes {
+	for path, h := range s.logRoutes() {
 		a("GET /api"+path, h)
 		mux.Handle("GET /api/v1"+path, s.requireAPIKey(h))
 	}

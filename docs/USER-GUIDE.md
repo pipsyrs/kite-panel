@@ -1,0 +1,145 @@
+# User guide
+
+How to run your websites with KitePanel. Bahasa Indonesia: [PANDUAN.md](PANDUAN.md).
+Installing, updating and recovery are in the [admin guide](ADMIN-GUIDE.md).
+
+**Contents:** [First steps](#first-steps) · [Websites](#websites) · [SSL](#ssl-https) · [Databases](#databases) ·
+[Files and FTP](#files-and-ftp) · [Mail](#mail) · [Backups](#backups) · [Security](#security) ·
+[Monitoring and alerts](#monitoring-and-alerts) · [Users](#users) · [Something does not work](#something-does-not-work)
+
+Tip: **Ctrl+K** finds every page, website and database.
+
+## First steps
+
+1. **Profile & security**: change your password, set up two-factor login and save the recovery codes.
+2. **App Store**: install Nginx, PHP, MariaDB and Certbot. That is enough for most websites.
+3. **Security**: turn on the firewall. The panel and SSH ports stay open by themselves.
+4. **Backups**: add a schedule and set up off-site storage.
+
+Installing and other longer work runs as a task. You can leave the page; **Activity** shows the progress and the
+full output.
+
+## Websites
+
+**Point the domain first.** At your domain provider, set an **A record** for `example.com` (and `www`) to your
+server's IP address. This can take a few minutes up to some hours.
+
+**Websites → Add website**, then choose a type:
+
+| Type | For |
+|---|---|
+| PHP | WordPress and Laravel (installed for you, with a database), or your own PHP files |
+| Static | HTML, CSS and JavaScript files |
+| Reverse proxy | a program that already listens on a port of this server |
+| Node.js, Python, Go | your own app; KitePanel starts it and keeps it running |
+
+The files belong in `/www/wwwroot/example.com`. Each website has its own Linux user, so one website cannot read
+another one's files.
+
+Open a website to change it:
+
+- **Settings**: domains, PHP version, document root, turn it off.
+- **Access & PHP**: redirects, password protection, maintenance mode, upload size and memory limit.
+- **Git**: deploy from GitHub, GitLab or another Git host, by hand or on every push.
+- **Logs**: visits, errors and blocked requests.
+- **Copy**: a second copy on another domain, to try changes safely.
+
+Deleting a website asks whether its files and databases go too. Make a backup first.
+
+## SSL (HTTPS)
+
+Open the website, **SSL**, and request the certificate. It is free (Let's Encrypt) and renews itself.
+
+- **HTTP (file)** works when the domain already points to this server and port 80 is open.
+- **DNS (wildcard)** also covers every subdomain. It needs an API token of your DNS provider.
+
+Then turn on **Force HTTPS**.
+
+## Databases
+
+**Databases → Create database**. Leave the password empty for a strong one. Use these values in your website:
+
+| Setting | Value |
+|---|---|
+| Host | `localhost` (MariaDB, MySQL) or `127.0.0.1` (PostgreSQL) |
+| Database, user, password | as shown after creating; the password can be shown again later |
+
+**phpMyAdmin** next to a database opens it without another login. Install phpMyAdmin from the App Store
+and choose **Set up web access** once under **Databases**.
+
+## Files and FTP
+
+**Files** uploads, edits, packs and unpacks files in the browser.
+
+For a program such as FileZilla, create an account under **FTP** and connect with **SFTP** and your server's SSH port.
+The account only sees the folder you choose. Plain FTP is needed for old devices only; it requires Pure-FTPd from
+the App Store.
+
+## Mail
+
+1. Ask your server provider whether **outgoing port 25** is open; many block it. **Mail → Test port 25** checks it.
+2. Install the **mail server** from the App Store, then **Mail → Add domain**.
+3. Set the DNS records shown there (MX, SPF, DKIM, DMARC), and the reverse DNS (PTR) at your server provider.
+   **Check again** tells you what is still missing. Without them, your mail ends up in spam.
+4. **Get certificate** for the mail server's name.
+5. Add mailboxes. **Publish webmail** gives them a mail page in the browser.
+
+In a mail program: IMAP port 993 and SMTP port 465, both with SSL/TLS. The username is the whole address.
+
+## Backups
+
+- **Back up now** for one website, one database, the panel, or the whole server.
+- **Add schedule** repeats it daily or weekly and keeps the newest ones.
+- **Off-site storage** sends copies to S3-compatible storage or another server. Set a passphrase and keep it in a
+  safe place: without it the copies cannot be opened.
+- **Restore** replaces the current files or database with the backup.
+- **Upload** takes a backup of another host, a `.sql` file, or (**Import from Plesk**) a Plesk backup.
+
+A backup you never restored is a guess. Try it once with a copy of a website.
+
+## Security
+
+**Security** opens with a score and what to do first.
+
+- **Risks**: things to improve. **Repair** fixes one; ignore what does not apply to you.
+- **Malware**: looks for harmful files and programs, by hand or on a schedule. Nothing is deleted by itself; move a
+  file to the quarantine and put it back if it was fine. ClamAV is optional and needs more memory.
+- **Firewall**, **SSH** and **Fail2ban**: who may connect. After a change to SSH, test a new login before you close the
+  old window.
+
+**WAF** blocks attacks on websites. Turn it on per website under **WAF → Websites**. If it blocks something you
+need, open the request under **Blockade** and choose
+**Allow this IP** or **Allow this page**.
+
+## Monitoring and alerts
+
+**Monitoring** shows how busy the server was. Drag over a chart to zoom in.
+
+**Settings → Notifications** sends alerts by email, Telegram or webhook: for example when the disk is almost full, a
+service stops, or a certificate is about to expire. **Uptime checks** (search with Ctrl+K) test whether your websites
+answer.
+
+## Users
+
+| Role | May |
+|---|---|
+| Owner, admin | everything |
+| Developer | change the websites you assign, with their databases, files and cron jobs |
+| Viewer | look, but not change anything |
+
+Give everyone their own account; **Logs → Panel activity** shows who did what.
+
+## Something does not work
+
+| Problem | Try |
+|---|---|
+| The website shows another page or none | Does the domain point to this server? Is the website turned on? |
+| 502 Bad Gateway | The website's **Logs → error**. For apps: is the app running, on the right port? |
+| 403 on a website | Is there an `index` file in the document root? Is it blocked by the **WAF** or password protection? |
+| The certificate cannot be issued | Wait until DNS points here, and open port 80 at your provider |
+| "Error establishing a database connection" | Compare name, user and password with **Databases** |
+| The disk is full | **Clean up** in the top bar, and keep fewer backups |
+| A task failed | Open it in **Activity**: the last lines say why |
+| Something with the panel or a service | **Repair** in the top bar finds problems and fixes them |
+
+You cannot open the panel at all? See [Recovery](ADMIN-GUIDE.md#recovery).

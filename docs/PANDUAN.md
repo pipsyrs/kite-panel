@@ -1,0 +1,145 @@
+# Panduan pengguna
+
+Cara mengelola website dengan KitePanel. English: [USER-GUIDE.md](USER-GUIDE.md).
+Cara memasang, memperbarui, dan memulihkan panel ada di [panduan admin](ADMIN-GUIDE.md) (bahasa Inggris).
+
+**Isi:** [Langkah pertama](#langkah-pertama) · [Website](#website) · [SSL](#ssl-https) · [Database](#database) ·
+[File dan FTP](#file-dan-ftp) · [Email](#email) · [Backup](#backup) · [Keamanan](#keamanan) ·
+[Monitoring dan peringatan](#monitoring-dan-peringatan) · [Pengguna](#pengguna) · [Jika ada masalah](#jika-ada-masalah)
+
+Tips: **Ctrl+K** mencari semua halaman, website, dan database.
+
+## Langkah pertama
+
+1. **Profil & keamanan**: ganti kata sandi, aktifkan login dua langkah, dan simpan kode pemulihannya.
+2. **App Store**: pasang Nginx, PHP, MariaDB, dan Certbot. Ini cukup untuk kebanyakan website.
+3. **Keamanan**: nyalakan firewall. Port panel dan SSH tetap terbuka dengan sendirinya.
+4. **Backup**: tambahkan jadwal dan atur penyimpanan off-site.
+
+Pemasangan dan pekerjaan lama lainnya berjalan sebagai tugas. Halamannya boleh ditinggalkan; **Aktivitas**
+menampilkan progres dan log lengkapnya.
+
+## Website
+
+**Arahkan domain dulu.** Di penyedia domain, buat **A record** untuk `example.com` (dan `www`) ke alamat IP server.
+Perubahan ini butuh beberapa menit sampai beberapa jam.
+
+**Website → Tambah website**, lalu pilih jenisnya:
+
+| Jenis | Untuk |
+|---|---|
+| PHP | WordPress dan Laravel (dipasangkan otomatis beserta database), atau file PHP sendiri |
+| Statis | file HTML, CSS, dan JavaScript |
+| Reverse proxy | program yang sudah berjalan di sebuah port di server ini |
+| Node.js, Python, Go | aplikasi sendiri; KitePanel menjalankan dan menjaganya tetap hidup |
+
+File website ada di `/www/wwwroot/example.com`. Setiap website punya user Linux sendiri, jadi satu website tidak bisa
+membaca file website lain.
+
+Buka sebuah website untuk mengubahnya:
+
+- **Pengaturan**: domain, versi PHP, document root, menonaktifkan website.
+- **Akses & PHP**: redirect, perlindungan kata sandi, mode pemeliharaan, batas unggah dan memori.
+- **Git**: deploy dari GitHub, GitLab, atau Git lain, manual atau setiap kali push.
+- **Log**: kunjungan, error, dan request yang diblokir.
+- **Salin**: salinan di domain lain untuk mencoba perubahan dengan aman.
+
+Saat menghapus website, Anda ditanya apakah file dan databasenya ikut dihapus. Buat backup dulu.
+
+## SSL (HTTPS)
+
+Buka website, pilih **SSL**, lalu minta sertifikatnya. Gratis (Let's Encrypt) dan diperpanjang otomatis.
+
+- **HTTP (file)** bisa dipakai jika domain sudah mengarah ke server ini dan port 80 terbuka.
+- **DNS (wildcard)** juga mencakup semua subdomain. Perlu API token dari penyedia DNS.
+
+Setelah itu nyalakan **Paksa HTTPS**.
+
+## Database
+
+**Database → Buat database**. Kosongkan kata sandi agar dibuatkan yang kuat. Isikan ini di website Anda:
+
+| Pengaturan | Nilai |
+|---|---|
+| Host | `localhost` (MariaDB, MySQL) atau `127.0.0.1` (PostgreSQL) |
+| Database, user, kata sandi | seperti yang tampil setelah dibuat; kata sandi bisa dilihat lagi nanti |
+
+**phpMyAdmin** di samping database membukanya tanpa login lagi. Pasang phpMyAdmin dari App Store, lalu atur akses
+webnya sekali di halaman **Database**.
+
+## File dan FTP
+
+**File** untuk mengunggah, mengedit, mengompres, dan mengekstrak file langsung di browser.
+
+Untuk program seperti FileZilla, buat akun di menu **FTP** lalu hubungkan dengan **SFTP** dan port SSH server. Akun itu
+hanya melihat folder yang Anda pilih. FTP biasa hanya untuk perangkat lama dan perlu Pure-FTPd dari App Store.
+
+## Email
+
+1. Tanyakan ke penyedia server apakah **port 25 keluar** terbuka; banyak yang memblokirnya. **Email → Tes port 25**
+   memeriksanya.
+2. Pasang **mail server** dari App Store, lalu **Email → Tambah domain**.
+3. Pasang DNS record yang ditampilkan (MX, SPF, DKIM, DMARC), dan reverse DNS (PTR) di penyedia server.
+   **Periksa lagi** menunjukkan apa yang masih kurang. Tanpa ini, email Anda masuk spam.
+4. **Ambil sertifikat** untuk nama mail server.
+5. Tambahkan kotak surat. **Terbitkan webmail** membuat email bisa dibuka dari browser.
+
+Di aplikasi email: IMAP port 993 dan SMTP port 465, keduanya SSL/TLS. Username-nya alamat email lengkap.
+
+## Backup
+
+- **Backup sekarang** untuk satu website, satu database, panel, atau seluruh server.
+- **Tambah jadwal** mengulanginya harian atau mingguan dan menyimpan yang terbaru.
+- **Penyimpanan off-site** mengirim salinan ke penyimpanan S3 atau server lain. Buat passphrase dan simpan di tempat
+  aman: tanpa itu salinannya tidak bisa dibuka.
+- **Pulihkan** mengganti file atau database yang ada sekarang dengan isi backup.
+- **Unggah** menerima backup dari hosting lain, file `.sql`, atau backup Plesk (**Impor dari Plesk**).
+
+Backup yang belum pernah dipulihkan belum tentu berfungsi. Coba sekali pada salinan website.
+
+## Keamanan
+
+**Keamanan** dibuka dengan skor dan hal yang perlu didahulukan.
+
+- **Risiko**: hal yang bisa diperbaiki, sebagian dengan satu klik. Abaikan yang tidak berlaku untuk Anda.
+- **Malware**: mencari file dan program berbahaya, manual atau terjadwal. Tidak ada yang dihapus otomatis; pindahkan
+  file ke karantina, dan kembalikan jika ternyata aman. ClamAV opsional dan butuh memori lebih.
+- **Firewall**, **SSH**, dan **Fail2ban**: siapa yang boleh terhubung. Setelah mengubah SSH, tes login baru sebelum
+  menutup jendela lama.
+
+**WAF** memblokir serangan ke website. Nyalakan per website di **WAF → Website**. Jika ada yang salah terblokir, buka
+request-nya di **Blokade** lalu pilih **Izinkan IP ini** atau **Izinkan halaman ini**.
+
+## Monitoring dan peringatan
+
+**Monitoring** menampilkan seberapa sibuk server. Tarik di atas grafik untuk memperbesar.
+
+**Pengaturan → Notifikasi** mengirim peringatan lewat email, Telegram, atau webhook, misalnya saat disk hampir penuh,
+sebuah layanan mati, atau sertifikat akan habis. **Pemeriksaan uptime** (cari dengan Ctrl+K) mengecek apakah website
+Anda merespons.
+
+## Pengguna
+
+| Peran | Boleh |
+|---|---|
+| Pemilik, admin | semuanya |
+| Developer | mengubah website yang Anda tugaskan, dengan database, file, dan cron-nya |
+| Peninjau | melihat saja |
+
+Beri setiap orang akun sendiri; **Log → Aktivitas panel** mencatat siapa melakukan apa.
+
+## Jika ada masalah
+
+| Masalah | Coba |
+|---|---|
+| Website menampilkan halaman lain atau tidak terbuka | Apakah domain mengarah ke server ini? Apakah website aktif? |
+| 502 Bad Gateway | **Log → Error** di website. Untuk aplikasi: apakah berjalan, dan di port yang benar? |
+| 403 di website | Apakah ada file `index` di document root? Apakah diblokir **WAF** atau perlindungan kata sandi? |
+| Sertifikat gagal dibuat | Tunggu sampai DNS mengarah ke sini, dan buka port 80 di penyedia server |
+| "Error establishing a database connection" | Cocokkan nama, user, dan kata sandi dengan menu **Database** |
+| Disk penuh | **Bersihkan** di bilah atas, dan simpan lebih sedikit backup |
+| Tugas gagal | Buka di **Aktivitas**: baris terakhir menjelaskan sebabnya |
+| Panel atau layanan bermasalah | **Perbaikan** di bilah atas mencari masalah dan memperbaikinya |
+
+Panel sama sekali tidak bisa dibuka? Masuk lewat SSH dan jalankan `sudo kitepanel`
+([daftar perintah](ADMIN-GUIDE.md#recovery)).

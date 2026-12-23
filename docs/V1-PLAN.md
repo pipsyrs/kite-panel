@@ -1,6 +1,6 @@
 # KitePanel 1.0.0 plan
 
-Status: **planning** (nothing here is implemented yet). Current version: 0.33.0.
+Status: **0.38, freeze**. Done items are marked with ✅ and the version.
 
 ## What 1.0 means
 
@@ -28,16 +28,16 @@ So the work for 1.0 is mostly stability, security and proof, with only the featu
 
 ### Security
 1. ✅ *(0.34)* **Database restores run as the database's own user**, not as the superuser. Today an uploaded MariaDB/MySQL dump is imported as `root` (a `USE other_db;` in the file writes into another database), and a plain PostgreSQL `.sql` runs through `psql` as `postgres` (meta-commands such as `\!` and `\c` are processed). Done in 0.34 for restores, uploaded dumps, website copies and Plesk imports. Full server restores keep the superuser: their archive is KitePanel's own and is trusted like the server configs it restores.
-2. **Separate PHP pool for webmail** (`kp-mail`, its own Linux user and sessions folder) so a Roundcube flaw cannot read phpMyAdmin sessions, and the other way round.
+2. ✅ *(0.38)* **Separate PHP pool for webmail** (`kp-mail`, its own Linux user and sessions folder) so a Roundcube flaw cannot read phpMyAdmin sessions, and the other way round.
 3. **External security audit / pentest** of the panel, agent protocol, installer and update chain; every High/Critical finding fixed before rc.1.
-4. **Supply chain**: reproducible release builds, an SBOM per release, `govulncheck` and `npm audit` in CI that fail the build on known vulnerabilities, pinned GitHub Actions.
-5. **Secrets at rest**: document and test key rotation for the panel's encryption key (sealed DB passwords, off-site credentials, app environments).
+4. ✅ *(0.38)* **Supply chain**: reproducible release builds, an SBOM per release, `govulncheck` and `npm audit` in CI that fail the build on known vulnerabilities, pinned GitHub Actions.
+5. ✅ *(0.38, `kitepanel rotate-key`)* **Secrets at rest**: document and test key rotation for the panel's encryption key (sealed DB passwords, off-site credentials, app environments).
 
 ### Stability and upgrades
-6. **Upgrade test matrix in CI**: install 0.25, 0.30 and 0.33, create websites, databases, mail, backups, then update to the candidate and check that everything still works (and roll back).
+6. 🔶 *(0.38: `scripts/upgrade-test.mjs`, run by hand in containers; not in CI yet)* **Upgrade test matrix in CI**: install 0.25, 0.30 and 0.33, create websites, databases, mail, backups, then update to the candidate and check that everything still works (and roll back).
 7. **Integration tests on real systems** (VMs per supported OS): App Store installs, website types, SSL with a test ACME server, mail, backups and restores, WAF.
-8. **Migration safety**: every store migration tested on a copy of an old database; a failed migration leaves the old version running.
-9. **Agent / panel version skew**: a newer panel works with an agent one minor older (during self-update) and says clearly when it cannot.
+8. ✅ *(0.38)* **Migration safety**: every store migration tested on a copy of an old database; a failed migration leaves the old version running.
+9. ✅ *(0.38)* **Agent / panel version skew**: a newer panel works with an agent one minor older (during self-update) and says clearly when it cannot.
 10. **Backups you can trust**: optional automatic test restore of the latest backup into a temporary location, with an alert when it fails.
 
 ### Proof for the 0.33 features
@@ -46,10 +46,10 @@ So the work for 1.0 is mostly stability, security and proof, with only the featu
 13. **Roundcube** updates through the App Store keep settings and contacts.
 
 ### Documentation
-14. **User guide** (websites, databases, mail, backups, security) in English and Bahasa Indonesia.
-15. **Admin guide**: install, update, ports, recovery (`sudo kitepanel`), moving to a new server.
-16. **API reference** for the Logs API (OpenAPI) and a compatibility policy for it.
-17. **Upgrade notes** from any 0.x to 1.0.
+14. ✅ *(0.38)* **User guide** (websites, databases, mail, backups, security) in English and Bahasa Indonesia.
+15. ✅ *(0.38)* **Admin guide**: install, update, ports, recovery (`sudo kitepanel`), moving to a new server.
+16. ✅ *(0.38)* **API reference** for the Logs API (OpenAPI) and a compatibility policy for it.
+17. ✅ *(0.38)* **Upgrade notes** from any 0.x to 1.0.
 
 ## Should (planned for 1.0, can move to 1.1)
 

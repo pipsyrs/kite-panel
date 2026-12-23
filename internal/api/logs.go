@@ -211,6 +211,21 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 
 // --- shared log handlers (session UI and /api/v1) ---
 
+// logRoutes are described in docs/logs-api.json; a test keeps the two the same.
+func (s *Server) logRoutes() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"/logs/panel":                             s.logPanel,
+		"/logs/sites":                             s.logSiteList,
+		"/logs/sites/{domain}/{log}":              s.logSite,
+		"/logs/ssh":                               s.logSSH,
+		"/logs/system":                            s.logSystemSources,
+		"/logs/system/{source}":                   s.logSystem,
+		"/logs/software":                          s.logSoftwareApps,
+		"/logs/software/{app}/{version}":          s.logSoftwareSources,
+		"/logs/software/{app}/{version}/{source}": s.logSoftware,
+	}
+}
+
 func (s *Server) logGuard(w http.ResponseWriter, r *http.Request, scope string) (*logAccess, bool) {
 	a, err := s.accessFor(r)
 	if err != nil {
