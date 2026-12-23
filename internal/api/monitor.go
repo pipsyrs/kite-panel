@@ -44,6 +44,8 @@ type alertRules struct {
 	WAFSpike    int       `json:"waf_spike"`    // blocked requests within 5 minutes; 0 = off
 	Update      bool      `json:"update"`       // a panel update is available
 	Quota       bool      `json:"quota"`        // a website uses more disk than its quota
+	Malware     bool      `json:"malware"`      // the scanner found something new
+	Risks       bool      `json:"risks"`        // a new high security risk
 	Repeat      int       `json:"repeat"`       // remind about firing alerts every N minutes; 0 = once
 }
 
@@ -53,7 +55,7 @@ var defaultAlertRules = alertRules{
 	Disk:    threshold{On: true, Value: 90, Minutes: 1},
 	Load:    threshold{On: false, Value: 2, Minutes: 10},
 	Service: true, Agent: true, SSLDays: 14, Uptime: true, Backup: true,
-	LoginNewIP: true, LoginFailed: 20, WAFSpike: 500, Update: true, Quota: true,
+	LoginNewIP: true, LoginFailed: 20, WAFSpike: 500, Update: true, Quota: true, Malware: true, Risks: true,
 }
 
 func (t threshold) valid(maxValue float64) bool {

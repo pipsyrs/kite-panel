@@ -345,12 +345,26 @@ func (r *RPC) security(fn func(context.Context, secReq) (any, error)) rpcHandler
 	}
 }
 
-func securityOverview(ctx context.Context, _ secReq) (any, error) {
+// securityState is what the panel shows of the firewall, SSH, Fail2ban and updates.
+type securityState struct {
+	UFW            UFWStatus  `json:"ufw"`
+	SSH            SSHStatus  `json:"ssh"`
+	Fail2ban       F2BStatus  `json:"fail2ban"`
+	Listeners      []Listener `json:"listeners"`
+	PendingUpdates int        `json:"pending_updates"`
+	Unattended     bool       `json:"unattended"`
+	RebootRequired bool       `json:"reboot_required"`
+	NoSSH          bool       `json:"no_ssh"` // no SSH server is installed
+}
+
+func securityOverview(ctx context.Context, _ secReq) (any, error) { return readSecurity(ctx), nil }
+
+func readSecurity(ctx context.Context) securityState {
 	ss, _ := output(ctx, "ss", "-H", "-ltnup")
 	upd, _ := output(ctx, "sh", "-c", "apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null | grep -c '^Inst' || true")
 	pending, _ := strconv.Atoi(strings.TrimSpace(upd))
-	return map[string]any{"ufw": ufwStatus(ctx), "ssh": sshStatus(ctx), "fail2ban": f2bStatus(ctx), "listeners": parseSS(ss),
-		"pending_updates": pending, "unattended": fileExists("/etc/apt/apt.conf.d/20auto-upgrades"), "reboot_required": fileExists("/var/run/reboot-required")}, nil
+	return securityState{UFW: ufwStatus(ctx), SSH: sshStatus(ctx), Fail2ban: f2bStatus(ctx), Listeners: parseSS(ss),
+		PendingUpdates: pending, Unattended: autoUpdatesOn(ctx), RebootRequired: fileExists("/var/run/reboot-required"), NoSSH: !haveCmd("sshd")}
 }
 
 func f2bBan(op string) func(context.Context, secReq) (any, error) {
@@ -446,6 +460,8 @@ func (e *Executor) SecurityRun(ctx context.Context, j spec.SecurityJob) error {
 		return e.applySSH(ctx, *j.SSH, j.KeepPorts)
 	case "jail":
 		return e.applyJail(ctx, *j.Jail, e.sshPort(ctx), "restart")
+	case "fix":
+		return e.securityFix(ctx, j, keep)
 	}
 	return nil
 }
@@ -567,6 +583,10 @@ type fakeSecurity struct {
 	ssh    SSHStatus
 	jail   spec.JailConfig
 	banned []string
+
+	pending    int
+	unattended bool
+	host       hostFacts
 }
 
 var fakeSec = &fakeSecurity{
@@ -576,7 +596,18 @@ var fakeSec = &fakeSecurity{
 	}},
 	ssh:    SSHStatus{SSHConfig: spec.SSHConfig{Port: 22, PermitRootLogin: "yes", PasswordAuth: true, MaxAuthTries: 6}, PubkeyAuth: true},
 	jail:   spec.JailConfig{Enabled: true, MaxRetry: 5, FindTime: 600, BanTime: 3600},
-	banned: []string{"203.0.113.7", "198.51.100.23"},
+	banned: []string{"203.0.113.7", "198.51.100.23"}, pending: 4,
+	host: hostFacts{Kernel: []string{"net.ipv4.conf.all.accept_redirects"}, Perms: []string{"/etc/cron.d/backup"}},
+}
+
+func (f *fakeSecurity) state() securityState {
+	jail := f.jail
+	return securityState{UFW: f.ufw, SSH: f.ssh, Fail2ban: F2BStatus{Installed: true, Running: true, SSHJail: &jail, Jails: []Jail{{Name: "sshd", CurrentFailed: 3, TotalFailed: 148,
+		CurrentBanned: len(f.banned), TotalBanned: 31, Banned: slices.Clone(f.banned)}}},
+		Listeners: []Listener{{Proto: "tcp", Address: "0.0.0.0", Port: 22, Process: "sshd", Public: true}, {Proto: "tcp", Address: "0.0.0.0", Port: 80, Process: "nginx", Public: true},
+			{Proto: "tcp", Address: "0.0.0.0", Port: 443, Process: "nginx", Public: true}, {Proto: "tcp", Address: "127.0.0.1", Port: 3306, Process: "mariadbd"},
+			{Proto: "tcp", Address: "*", Port: 7800, Process: "kitepanel", Public: true}},
+		PendingUpdates: f.pending, Unattended: f.unattended}
 }
 
 func (f *fakeSecurity) handle(kind string, q secReq) (any, error) {
@@ -584,13 +615,9 @@ func (f *fakeSecurity) handle(kind string, q secReq) (any, error) {
 	defer f.Unlock()
 	switch kind {
 	case protocol.ReqSecurityOverview:
-		jail := f.jail
-		return map[string]any{"ufw": f.ufw, "ssh": f.ssh, "fail2ban": F2BStatus{Installed: true, Running: true, SSHJail: &jail, Jails: []Jail{{Name: "sshd", CurrentFailed: 3, TotalFailed: 148,
-			CurrentBanned: len(f.banned), TotalBanned: 31, Banned: slices.Clone(f.banned)}}},
-			"listeners": []Listener{{Proto: "tcp", Address: "0.0.0.0", Port: 22, Process: "sshd", Public: true}, {Proto: "tcp", Address: "0.0.0.0", Port: 80, Process: "nginx", Public: true},
-				{Proto: "tcp", Address: "0.0.0.0", Port: 443, Process: "nginx", Public: true}, {Proto: "tcp", Address: "127.0.0.1", Port: 3306, Process: "mariadbd"},
-				{Proto: "tcp", Address: "*", Port: 7800, Process: "kitepanel", Public: true}},
-			"pending_updates": 4, "unattended": true, "reboot_required": false}, nil
+		return f.state(), nil
+	case protocol.ReqSecurityRisks:
+		return securityChecks(f.state(), f.host), nil
 	case protocol.ReqSecurityBan:
 		if !slices.Contains(f.banned, q.IP) {
 			f.banned = append(f.banned, q.IP)
@@ -641,5 +668,26 @@ func (f *fakeSecurity) apply(j spec.SecurityJob) {
 		f.ssh.SSHConfig, f.ssh.Managed = *j.SSH, true
 	case "jail":
 		f.jail = *j.Jail
+	case "fix":
+		for _, id := range j.Fixes {
+			switch id {
+			case "fail2ban":
+				f.jail.Enabled = true
+			case "ssh_tries":
+				f.ssh.MaxAuthTries = safeAuthTries
+			case "auto_updates":
+				f.unattended = true
+			case "kernel":
+				f.host.Kernel = nil
+			case "file_perms":
+				f.host.Perms = nil
+			case "firewall":
+				f.ufw.Active = true
+			case "firewall_in":
+				f.ufw.Incoming = "deny"
+			case "updates":
+				f.pending = 0
+			}
+		}
 	}
 }

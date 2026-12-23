@@ -92,6 +92,11 @@ func main() {
 		if err := agent.Unzip(os.Stdin, fi.Size(), os.Args[2]); err != nil {
 			fatal(err.Error())
 		}
+	case "malware-scan": // internal: started by the agent with low priority
+		agent.LowPriority()
+		if err := agent.RunMalwareScan(ctx, os.Stdin, os.Stdout); err != nil {
+			fatal(err.Error())
+		}
 	case "decrypt-backup": // off-site copies can be read without the panel, e.g. after losing the server
 		if len(os.Args) != 4 {
 			fatal("usage: kite-agent decrypt-backup IN.kpenc OUT (passphrase from KP_BACKUP_PASSPHRASE or stdin)")
