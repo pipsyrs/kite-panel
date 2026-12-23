@@ -57,7 +57,7 @@ dev-server-update: dev-tarball
 dev-server-down:
 	scripts/dev-server.sh down
 
-# Release tarballs for amd64/arm64; the updater checks the VERSION file inside (sign each with scripts/sign-release.sh)
+# Release tarballs for amd64/arm64, the same bytes for the same commit, Go and Node version; the updater checks the VERSION file inside (sign each with scripts/sign-release.sh)
 release:
 	@test -n "$(PUBKEY)" || { echo "error: PUBKEY is required (make release PUBKEY=<base64>)" >&2; exit 1; }
 	@$(MAKE) --no-print-directory web
@@ -66,8 +66,10 @@ release:
 		GOARCH=$$arch go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$$arch/kitepanel ./cmd/kitepanel; \
 		GOARCH=$$arch go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$$arch/kite-agent-linux-$$arch ./cmd/kite-agent; \
 		echo "$(VERSION)" > dist/$$arch/VERSION; \
-		tar -C dist/$$arch -czf dist/kitepanel_linux_$$arch.tar.gz VERSION kitepanel kite-agent-linux-$$arch; \
+		tar -C dist/$$arch --sort=name --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX \
+			--mtime="@$$(git log -1 --format=%ct)" -cf - VERSION kitepanel kite-agent-linux-$$arch | gzip -9n > dist/kitepanel_linux_$$arch.tar.gz; \
 	done
+	node scripts/sbom.mjs dist/amd64/kitepanel dist/amd64/kite-agent-linux-amd64 > dist/kitepanel_sbom.cdx.json
 
 clean:
 	rm -rf bin dist dist-dev web/dist .dev-data
