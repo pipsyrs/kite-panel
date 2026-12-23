@@ -561,8 +561,13 @@ func (s *scanner) clamav(ctx context.Context, list string) error {
 	}
 	s.p.Clam = "ok"
 	var ee *exec.ExitError
-	if errors.As(err, &ee) && ee.ExitCode() > 1 && s.p.Findings == 0 { // 1 = something was found
-		s.p.Clam = "stopped with an error"
+	if errors.As(err, &ee) {
+		switch c := ee.ExitCode(); {
+		case c < 0: // killed, so not every file was checked
+			s.p.Clam = "was ended before it finished, probably because memory ran out"
+		case c > 1 && s.p.Findings == 0: // 1 = something was found
+			s.p.Clam = "stopped with an error"
+		}
 	}
 	return nil
 }

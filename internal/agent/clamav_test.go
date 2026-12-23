@@ -15,12 +15,19 @@ func TestClamLacks(t *testing.T) {
 	}{
 		"":       {m.free, m.swap, clamDisk},
 		"swap":   {m.free, 0, clamDisk},
-		"memory": {900 << 20, 4 << 30, clamDisk},
+		"memory": {600 << 20, 4 << 30, clamDisk},
 		"disk":   {2 << 30, 0, 100 << 20},
 	} {
 		if got := clamLacks(memInfo{m.total, c.free, c.swap}, c.disk); got != want {
 			t.Errorf("%+v: %q, want %q", c, got, want)
 		}
+	}
+	// Less than ClamAV uses, but a large swap takes the rest.
+	if got := clamLacks(memInfo{m.total, 966 << 20, 2800 << 20}, clamDisk); got != "" {
+		t.Error(got)
+	}
+	if got := clamLacks(memInfo{m.total, 966 << 20, 500 << 20}, clamDisk); got != "swap" {
+		t.Error(got)
 	}
 }
 
