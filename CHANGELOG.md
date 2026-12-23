@@ -9,6 +9,17 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.37.1] - 2026-12-23
+
+### Added
+- **Install ClamAV from the panel.** Security, Malware shows a button while it is not installed. The panel first checks memory, swap and disk space and says what is missing.
+
+### Changed
+- ClamAV runs with 1 GB of free memory (measured with the official virus database) instead of 1.6 GB, as long as memory and swap together have 1.3 GB. When memory runs out, ClamAV is ended before your websites and database.
+
+### Fixed
+- A scan said ClamAV was used although its virus database was not downloaded yet.
+
 ## [0.37.0] - 2026-12-23
 
 ### Added
