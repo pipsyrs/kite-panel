@@ -114,6 +114,10 @@ export interface MalwareStatus {
   ignored: number
   quarantined: number
   clamav: boolean
+  mem_total: number
+  mem_free: number
+  swap_free: number
+  clam_lacks: '' | 'memory' | 'swap' | 'disk'
 }
 export interface Finding {
   id: string

@@ -101,7 +101,7 @@ func (j JailConfig) Validate() error {
 
 // SecurityJob is the payload of security.job.
 type SecurityJob struct {
-	Op string `json:"op"` // ufw_enable | ufw_disable | ufw_add | ufw_delete | ufw_default | ssh | jail | fix
+	Op string `json:"op"` // ufw_enable | ufw_disable | ufw_add | ufw_delete | ufw_default | ssh | jail | fix | clamav_install
 	// KeepPorts are always allowed before the firewall is enabled (SSH and panel ports).
 	KeepPorts []int         `json:"keep_ports,omitempty"`
 	Rule      *FirewallRule `json:"rule,omitempty"`
@@ -120,7 +120,7 @@ func (j SecurityJob) Validate() error {
 		}
 	}
 	switch j.Op {
-	case "ufw_enable", "ufw_disable":
+	case "ufw_enable", "ufw_disable", "clamav_install":
 	case "ufw_add":
 		if j.Rule == nil {
 			return errors.New("missing rule")

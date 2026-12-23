@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"io"
 	"io/fs"
@@ -529,8 +530,11 @@ func (s *scanner) clamav(ctx context.Context, list string) error {
 	cmd := exec.CommandContext(ctx, "clamscan", "--no-summary", "--infected", "--file-list="+list, "--max-filesize=100M", "--max-scansize=200M")
 	if clamDaemon(ctx) {
 		cmd = exec.CommandContext(ctx, "clamdscan", "--no-summary", "--infected", "--fdpass", "--file-list="+list)
-	} else if freeMemory() < 1600<<20 {
-		s.p.Clam = "not enough free memory (1.6 GB)"
+	} else if clamLacks(memory(), clamDisk) != "" {
+		s.p.Clam = "not enough free memory"
+		return nil
+	} else if !clamReady() {
+		s.p.Clam = "the virus database is not downloaded yet"
 		return nil
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
@@ -542,6 +546,8 @@ func (s *scanner) clamav(ctx context.Context, list string) error {
 		s.p.Clam = "could not be started"
 		return nil
 	}
+	// When memory runs out, this ends before a website or database does.
+	_ = os.WriteFile(fmt.Sprintf("/proc/%d/oom_score_adj", cmd.Process.Pid), []byte("1000"), 0)
 	sc := bufio.NewScanner(out)
 	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
@@ -598,23 +604,4 @@ func fileSum(p string) string {
 		return ""
 	}
 	return hex.EncodeToString(h.Sum(nil))
-}
-
-func clamDaemon(ctx context.Context) bool {
-	if !haveCmd("clamdscan") {
-		return false
-	}
-	_, err := output(ctx, "systemctl", "is-active", "--quiet", "clamav-daemon")
-	return err == nil
-}
-
-func freeMemory() int64 {
-	raw, _ := os.ReadFile("/proc/meminfo")
-	for l := range strings.Lines(string(raw)) {
-		if v, ok := strings.CutPrefix(l, "MemAvailable:"); ok {
-			n, _ := strconv.ParseInt(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "kB")), 10, 64)
-			return n << 10
-		}
-	}
-	return 0
 }
