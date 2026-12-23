@@ -347,6 +347,8 @@ export interface AlertRules {
   waf_spike: number
   update: boolean
   quota: boolean
+  malware: boolean
+  risks: boolean
   repeat: number
 }
 

@@ -9,7 +9,7 @@ import { useT } from '../lib/i18n'
 import { jobDone, useLive } from '../lib/live'
 import { moveItem } from '../lib/period'
 import { useRealtime } from '../lib/realtime'
-import { checks, type Overview as SecurityState } from '../lib/security'
+import type { Risks } from '../lib/security'
 import type { Cron, Database, PanelAlert, ProcInfo, Server, Site, UptimeCheck } from '../lib/types'
 import { Alert, Button, Card, CardHeader, IconButton, Modal, Switch, Textarea, cx, useToast } from './ui'
 
@@ -30,7 +30,7 @@ const modules: Module[] = [
   { id: 'sites', label: 'Websites', hint: 'Running and stopped websites', icon: Globe, to: '/websites' },
   { id: 'ftp', label: 'FTP', hint: 'SFTP and FTP accounts', icon: FolderUp, to: '/ftp' },
   { id: 'databases', label: 'Databases', hint: 'MariaDB, MySQL and PostgreSQL databases', icon: DbIcon, to: '/databases' },
-  { id: 'security', label: 'Security', hint: 'Risks found in the firewall, SSH and updates', icon: ShieldCheck, to: '/security', perm: 'security.manage' },
+  { id: 'security', label: 'Security', hint: 'Risks found on the server and its websites', icon: ShieldCheck, to: '/security', perm: 'security.manage' },
   { id: 'memo', label: 'Memo', hint: 'Your own notes, visible only to you', icon: NotebookPen },
   { id: 'monitor', label: 'Monitoring', hint: 'CPU and memory right now', icon: ChartLine, to: '/monitoring' },
   { id: 'waf', label: 'WAF', hint: 'Requests blocked in the last 24 hours', icon: ShieldHalf, to: '/waf', perm: 'waf.manage' },
@@ -101,17 +101,19 @@ function Databases() {
 
 function Security() {
   const t = useT()
-  const res = useApi<SecurityState>('/security')
-  useLive(res.reload, { every: 5 * 60_000, on: jobDone('security.') })
+  const res = useApi<Risks>('/security/risks')
+  useLive(res.reload, { every: 5 * 60_000, on: (e) => jobDone('security.')(e) || e.type === 'malware.done' })
   return (
     <Loaded res={res}>
       {(d) => {
-        const bad = checks(d.status).filter((c) => !c.ok)
-        const high = bad.filter((c) => c.level === 'high').length
+        const all = d.high + d.medium + d.low
         return (
           <>
-            <Stat label={t('Risks')} value={bad.length} tone={high ? 'danger' : bad.length ? 'warn' : 'ok'} />
-            <Stat label={t('High risk')} value={high} tone={high ? 'danger' : 'muted'} />
+            <Row>
+              <Stat label={t('Risks')} value={all} tone={d.high ? 'danger' : all ? 'warn' : 'ok'} />
+              <Stat label={t('Score')} value={d.score} />
+            </Row>
+            <Stat label={t('High risk')} value={d.high} tone={d.high ? 'danger' : 'muted'} />
           </>
         )
       }}

@@ -20,6 +20,12 @@ import (
 // fakeAgent connects an agent that has apps installed and hands its jobs to the test.
 func fakeAgent(t *testing.T, p *testPanel, apps ...store.InstalledApp) chan protocol.Job {
 	t.Helper()
+	return answeringAgent(t, p, nil, apps...)
+}
+
+// answeringAgent is a fakeAgent that also answers requests.
+func answeringAgent(t *testing.T, p *testPanel, answer func(protocol.Request) protocol.Response, apps ...store.InstalledApp) chan protocol.Job {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	sv := &store.Server{Name: "local"}
 	if err := p.st.CreateServer(ctx, sv); err != nil {
@@ -50,6 +56,11 @@ func fakeAgent(t *testing.T, p *testPanel, apps ...store.InstalledApp) chan prot
 			var j protocol.Job
 			if json.Unmarshal(b, &env) == nil && env.Type == protocol.TypeJob && json.Unmarshal(env.Data, &j) == nil {
 				jobs <- j
+			}
+			var req protocol.Request
+			if answer != nil && env.Type == protocol.TypeRequest && json.Unmarshal(env.Data, &req) == nil {
+				msg, _ := protocol.Encode(protocol.TypeResponse, env.ID, answer(req))
+				_ = c.Write(ctx, websocket.MessageText, msg)
 			}
 		}
 	}()

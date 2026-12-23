@@ -101,7 +101,7 @@ func (j JailConfig) Validate() error {
 
 // SecurityJob is the payload of security.job.
 type SecurityJob struct {
-	Op string `json:"op"` // ufw_enable | ufw_disable | ufw_add | ufw_delete | ufw_default | ssh | jail
+	Op string `json:"op"` // ufw_enable | ufw_disable | ufw_add | ufw_delete | ufw_default | ssh | jail | fix
 	// KeepPorts are always allowed before the firewall is enabled (SSH and panel ports).
 	KeepPorts []int         `json:"keep_ports,omitempty"`
 	Rule      *FirewallRule `json:"rule,omitempty"`
@@ -110,6 +110,7 @@ type SecurityJob struct {
 	Incoming  string        `json:"incoming,omitempty"`
 	SSH       *SSHConfig    `json:"ssh,omitempty"`
 	Jail      *JailConfig   `json:"jail,omitempty"`
+	Fixes     []string      `json:"fixes,omitempty"` // fix: ids of failed checks
 }
 
 func (j SecurityJob) Validate() error {
@@ -143,6 +144,15 @@ func (j SecurityJob) Validate() error {
 			return errors.New("missing jail settings")
 		}
 		return j.Jail.Validate()
+	case "fix":
+		if len(j.Fixes) == 0 || len(j.Fixes) > len(SecurityFixes) {
+			return errors.New("choose what to repair")
+		}
+		for _, id := range j.Fixes {
+			if _, ok := SecurityFixes[id]; !ok {
+				return errors.New("this risk has no automatic repair")
+			}
+		}
 	default:
 		return errors.New("unknown security operation")
 	}
@@ -153,3 +163,27 @@ func (j SecurityJob) Validate() error {
 func SSHSummary(c SSHConfig) string {
 	return fmt.Sprintf("port %d, root login %s, passwords %t, max tries %d", c.Port, c.PermitRootLogin, c.PasswordAuth, c.MaxAuthTries)
 }
+
+// SecCheck is one thing the panel checks on the server.
+type SecCheck struct {
+	ID     string `json:"id"`
+	Area   string `json:"area"`  // network | ssh | system | updates | access | malware | sites
+	Level  string `json:"level"` // high | medium | low
+	OK     bool   `json:"ok"`
+	Title  string `json:"title"`            // when all is well
+	Risk   string `json:"risk"`             // when it is not
+	Hint   string `json:"hint"`             // what to do about it
+	Detail string `json:"detail,omitempty"` // what exactly was found; not translated
+	Fix    string `json:"fix,omitempty"`    // auto | confirm; "" = by hand
+	Link   string `json:"link,omitempty"`   // page of the panel to change it on
+}
+
+// SecurityFixes are the checks the agent can repair. "auto" ones are part of the one-click repair;
+// "confirm" ones can cut off visitors or restart services, so each is confirmed on its own.
+var SecurityFixes = map[string]string{
+	"fail2ban": "auto", "ssh_tries": "auto", "auto_updates": "auto", "kernel": "auto", "file_perms": "auto",
+	"firewall": "confirm", "firewall_in": "confirm", "updates": "confirm",
+}
+
+// QuickScanPaths are where malware starts or hides most often; the quick scan reads only these.
+var QuickScanPaths = []string{"/etc", "/home", "/root", "/tmp", "/var/tmp", "/dev/shm", "/var/spool/cron", "/usr/local/bin", "/usr/local/sbin", "/var/www", WebRoot}

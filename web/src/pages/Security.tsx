@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { CheckCircle2, Info, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle, useSavedForm } from '../lib/hooks'
@@ -8,12 +8,16 @@ import { jobDone, useLive } from '../lib/live'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import type { Job } from '../lib/types'
 import { useOpenJobs } from '../components/jobs'
-import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmModal, Field, IconButton, Input, LiveStamp, Loading, Modal, PageHeader, Select, Tabs, cx, useToast } from '../components/ui'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmModal, Field, IconButton, Input, LiveStamp, Loading, Modal, PageHeader, Select, Tabs, useToast } from '../components/ui'
 import { DataTable, type Column } from '../components/datatable'
 import { useT } from '../lib/i18n'
-import { checks, privatePorts, noBlockHint, type UFWRule, type SSH, type Listener, type Overview, type SecurityTab as Tab } from '../lib/security'
+import { noBlockHint, type UFWRule, type SSH, type Overview, type Risks, type SecurityTab as Tab } from '../lib/security'
+import { OverviewTab, Ports } from '../components/security/overview'
+import { RisksTab } from '../components/security/risks'
+import { MalwareTab } from '../components/security/malware'
+import { SitesTab } from '../components/security/sites'
 
-const weight = { high: 3, medium: 2, low: 1 }
+export type SecurityJobs = ReturnType<typeof useSecurityJobs>
 
 function useSecurityJobs(onDone: () => void) {
   const t = useT()
@@ -46,68 +50,7 @@ function useSecurityJobs(onDone: () => void) {
   return { run, running: jobs.running }
 }
 
-function OverviewTab({ o, go }: { o: Overview['status']; go: (t: Tab) => void }) {
-  const tr = useT()
-  const list = checks(o)
-  const total = list.reduce((s, c) => s + weight[c.level], 0)
-  const score = Math.round((list.reduce((s, c) => s + (c.ok ? weight[c.level] : 0), 0) / total) * 100)
-  const tone = score >= 85 ? 'text-ok' : score >= 60 ? 'text-warn' : 'text-danger'
-  const cols: Column<Listener>[] = [
-    { key: 'port', header: 'Port', primary: true, cell: (l) => <span className="font-mono text-[13px]">{l.port}/{l.proto}</span> },
-    { key: 'proc', header: 'Process', cell: (l) => <span>{l.process || '-'}</span> },
-    { key: 'addr', header: 'Address', cell: (l) => <span className="font-mono text-xs text-muted">{l.address}</span> },
-    {
-      key: 'exp',
-      header: 'Reachable',
-      cell: (l) => (l.public ? <Badge tone={privatePorts[l.port] ? 'danger' : 'neutral'}>{privatePorts[l.port] ? tr('Public: should be private') : tr('Public')}</Badge> : <Badge tone="ok">{tr('Local only')}</Badge>),
-    },
-  ]
-  return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <Card>
-        <div className="flex items-center gap-5 border-b border-border p-5">
-          <div className={cx('text-5xl font-semibold tabular-nums', tone)}>{score}</div>
-          <div>
-            <div className="font-medium">{tr('Security score')}</div>
-            <p className="text-[13px] text-muted">
-              {list.filter((c) => !c.ok).length === 0 ? tr('Everything we check looks good.') : tr('{length} thing{v1} to improve.', { length: list.filter((c) => !c.ok).length, v1: list.filter((c) => !c.ok).length === 1 ? '' : 's' })}
-            </p>
-          </div>
-        </div>
-        <ul className="divide-y divide-border">
-          {[...list]
-            .sort((a, b) => Number(a.ok) - Number(b.ok) || weight[b.level] - weight[a.level])
-            .map((c) => (
-              <li key={c.title} className="flex items-start gap-3 px-5 py-3">
-                {c.ok ? (
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" aria-label={tr('Passed')} />
-                ) : c.level === 'low' ? (
-                  <Info className="mt-0.5 size-4 shrink-0 text-muted" aria-label={tr('Suggestion')} />
-                ) : (
-                  <TriangleAlert className={cx('mt-0.5 size-4 shrink-0', c.level === 'high' ? 'text-danger' : 'text-warn')} aria-label={c.level === 'high' ? tr('Important') : tr('Recommended')} />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm">{c.title}</div>
-                  {!c.ok && <p className="text-[13px] text-muted">{c.hint}</p>}
-                </div>
-                {!c.ok && c.tab && (
-                  <Button size="sm" variant="ghost" onClick={() => go(c.tab!)}>
-                    {tr('Fix')}
-                  </Button>
-                )}
-              </li>
-            ))}
-        </ul>
-      </Card>
-      <Card>
-        <CardHeader title={tr('Listening ports')} description={tr('Services accepting connections on this server.')} />
-        <DataTable rows={o.listeners} columns={cols} rowKey={(l) => `${l.proto}${l.port}${l.address}`} dense empty={tr('Could not read listening ports.')} />
-      </Card>
-    </div>
-  )
-}
-
-function FirewallTab({ o, panelPort, jobs: { run, running } }: { o: Overview['status']; panelPort: number; jobs: ReturnType<typeof useSecurityJobs> }) {
+function FirewallTab({ o, panelPort, jobs: { run, running } }: { o: Overview['status']; panelPort: number; jobs: SecurityJobs }) {
   const t = useT()
   const ufw = o.ufw
   const [adding, setAdding] = useState(false)
@@ -257,7 +200,7 @@ function AddRule({ onClose, onAdd }: { onClose: () => void; onAdd: (r: object) =
   )
 }
 
-function SSHTab({ o, jobs: { run, running } }: { o: Overview['status']; jobs: ReturnType<typeof useSecurityJobs> }) {
+function SSHTab({ o, jobs: { run, running } }: { o: Overview['status']; jobs: SecurityJobs }) {
   const t = useT()
   const s = o.ssh
   const [v, setV] = useState({ port: String(s.port), permit_root_login: s.permit_root_login, password_auth: s.password_auth, max_auth_tries: String(s.max_auth_tries) })
@@ -324,7 +267,7 @@ const durations = [
   ['-1', 'Forever'],
 ]
 
-function Fail2banTab({ o, jobs: { run, running }, reload }: { o: Overview['status']; jobs: ReturnType<typeof useSecurityJobs>; reload: () => void }) {
+function Fail2banTab({ o, jobs: { run, running }, reload }: { o: Overview['status']; jobs: SecurityJobs; reload: () => void }) {
   const t = useT()
   const toast = useToast()
   const f = o.fail2ban
@@ -436,12 +379,11 @@ export default function Security() {
   const { panelName } = useBranding()
   useDocumentTitle(tr('Security'), panelName)
   const [params, setParams] = useSearchParams()
-  const res = useApi<Overview>('/security')
-  const jobs = useSecurityJobs(res.reload)
-  // Banned IPs, firewall and SSH state change on the server by themselves.
-  const updatedAt = useLive(res.reload, { every: 15_000, on: jobDone('security.') })
   const tabs: { value: Tab; label: string }[] = [
     { value: 'overview', label: tr('Overview') },
+    { value: 'risks', label: tr('Risks') },
+    { value: 'malware', label: tr('Malware') },
+    { value: 'sites', label: tr('Websites') },
     { value: 'firewall', label: tr('Firewall') },
     { value: 'ssh', label: 'SSH' },
     { value: 'fail2ban', label: tr('Fail2ban') },
@@ -449,23 +391,47 @@ export default function Security() {
   const asked = params.get('tab') as Tab | null
   const tab = tabs.some((t) => t.value === asked) ? (asked as Tab) : 'overview'
   const go = (t: Tab) => setParams({ tab: t }, { replace: true })
+  const center = tab === 'overview' || tab === 'risks'
+  const server = tab === 'overview' || tab === 'firewall' || tab === 'ssh' || tab === 'fail2ban'
+  const res = useApi<Overview>(server ? '/security' : null)
+  const risks = useApi<Risks>(center ? '/security/risks?days=90' : null)
+  const reload = () => {
+    if (center) risks.reload()
+    if (server) return res.reload()
+  }
+  const jobs = useSecurityJobs(reload)
+  // Banned IPs, firewall and SSH state change on the server by themselves.
+  const updatedAt = useLive(reload, { every: 15_000, on: (e) => jobDone('security.')(e) || e.type === 'malware.done' || e.type === 'security.sites' })
   const o = res.data?.status
+  const error = (server && res.error) || (center && risks.error)
   return (
     <>
-      <PageHeader title={tr('Security')} description={tr('Firewall, SSH hardening and brute-force protection for this server.')} actions={o && <LiveStamp at={updatedAt} />} />
+      <PageHeader title={tr('Security')} description={tr('Risks, malware and website weaknesses, plus the firewall and SSH of this server.')} actions={(o || risks.data) && <LiveStamp at={updatedAt} />} />
       <div className="mb-6">
         <Tabs value={tab} onChange={go} tabs={tabs} />
       </div>
-      {res.error && <Alert>{res.error}</Alert>}
-      {!o ? (
-        res.loading && <Loading />
-      ) : (
+      {error && <Alert>{error}</Alert>}
+      {tab === 'malware' && <MalwareTab />}
+      {tab === 'sites' && <SitesTab />}
+      {center &&
+        (risks.data ? (
+          tab === 'overview' ? (
+            <OverviewTab d={risks.data} go={go} />
+          ) : (
+            <RisksTab d={risks.data} setData={risks.setData} reload={risks.reload} jobs={jobs} />
+          )
+        ) : (
+          risks.loading && <Loading />
+        ))}
+      {o ? (
         <>
-          {tab === 'overview' && <OverviewTab o={o} go={go} />}
+          {tab === 'overview' && <Ports list={o.listeners} />}
           {tab === 'firewall' && <FirewallTab o={o} panelPort={res.data!.panel_port} jobs={jobs} />}
           {tab === 'ssh' && <SSHTab o={o} jobs={jobs} />}
           {tab === 'fail2ban' && <Fail2banTab key={JSON.stringify(o.fail2ban.ssh_jail)} o={o} jobs={jobs} reload={res.reload} />}
         </>
+      ) : (
+        server && !center && res.loading && <Loading />
       )}
     </>
   )

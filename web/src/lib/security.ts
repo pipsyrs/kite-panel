@@ -1,6 +1,4 @@
-import { tt } from './i18n'
-
-// Server security state and the checks behind the score.
+// Server security state, risks, malware findings and website weaknesses.
 
 export interface UFWRule {
   number: number
@@ -54,34 +52,155 @@ export interface Overview {
   }
 }
 
-export type SecurityTab = 'overview' | 'firewall' | 'ssh' | 'fail2ban'
+export type SecurityTab = 'overview' | 'risks' | 'malware' | 'sites' | 'firewall' | 'ssh' | 'fail2ban'
 
 // Ports that should never be reachable from the internet.
-export const privatePorts: Record<number, string> = { 3306: 'MySQL/MariaDB', 5432: 'PostgreSQL', 6379: 'Redis', 11211: 'Memcached', 27017: 'MongoDB', 9000: 'PHP-FPM' }
-
-export interface Check {
-  ok: boolean
-  level: 'high' | 'medium' | 'low'
-  title: string
-  hint: string
-  tab?: SecurityTab
-}
-
-export function checks(o: Overview['status']): Check[] {
-  const exposed = o.listeners.filter((l) => l.public && privatePorts[l.port])
-  const sshJail = o.fail2ban.jails.some((j) => j.name === 'sshd')
-  return [
-    { ok: o.ufw.active, level: 'high', title: tt('Firewall is on'), hint: o.ufw.installed ? tt('Turn on UFW so only the ports you allow are reachable.') : tt('Install UFW from the App Store, then turn it on.'), tab: 'firewall' },
-    { ok: !o.ufw.active || o.ufw.incoming !== 'allow', level: 'high', title: tt('Incoming traffic is denied by default'), hint: tt('Set the default incoming policy to deny.'), tab: 'firewall' },
-    { ok: exposed.length === 0 || o.ufw.active, level: 'high', title: tt('Databases are not exposed'), hint: tt('{list} listen on a public address. Bind them to 127.0.0.1 or block them in the firewall.', { list: exposed.map((l) => `${privatePorts[l.port]} (:${l.port})`).join(', ') }) },
-    { ok: o.ssh.permit_root_login !== 'yes', level: 'high', title: tt('Root cannot log in with a password'), hint: tt('Set root login to “keys only” or “no”.'), tab: 'ssh' },
-    { ok: !o.ssh.password_auth, level: 'medium', title: tt('SSH uses keys, not passwords'), hint: tt('Add an SSH key, then turn off password logins.'), tab: 'ssh' },
-    { ok: o.fail2ban.running && sshJail && !o.fail2ban.no_block, level: 'medium', title: tt('Brute-force protection is active'), hint: o.fail2ban.no_block ? tt(noBlockHint) : o.fail2ban.installed ? tt('Enable the Fail2ban SSH jail.') : tt('Install Fail2ban from the App Store.'), tab: 'fail2ban' },
-    { ok: o.ssh.max_auth_tries <= 4, level: 'low', title: tt('Few SSH attempts per connection'), hint: tt('Lower “max auth tries” to 3 or 4.'), tab: 'ssh' },
-    { ok: o.unattended, level: 'medium', title: tt('Security updates install automatically'), hint: tt('Install the unattended-upgrades package.') },
-    { ok: o.pending_updates === 0, level: 'low', title: tt('Packages are up to date'), hint: tt(o.pending_updates === 1 ? '1 package update waiting. Run apt upgrade in the Terminal.' : '{n} package updates waiting. Run apt upgrade in the Terminal.', { n: o.pending_updates }) },
-    { ok: !o.reboot_required, level: 'low', title: tt('No reboot pending'), hint: tt('Updates are waiting for a reboot (usually a new kernel).') },
-  ]
-}
+export const privatePorts: Record<number, string> = { 3306: 'MySQL/MariaDB', 5432: 'PostgreSQL', 6379: 'Redis', 11211: 'Memcached', 27017: 'MongoDB', 9200: 'Elasticsearch', 2375: 'Docker API' }
 
 export const noBlockHint = 'Fail2ban counts failed logins but cannot block anyone: the firewall program it uses is missing. Save the SSH jail to install it.'
+
+export type Level = 'high' | 'medium' | 'low'
+
+export interface Risk {
+  id: string
+  area: string
+  level: Level
+  ok: boolean
+  title: string
+  risk: string
+  hint: string
+  detail?: string
+  fix?: 'auto' | 'confirm'
+  link?: string
+  ignored?: { note: string; by: string; at: number }
+}
+export interface Risks {
+  at: number
+  score: number
+  high: number
+  medium: number
+  low: number
+  checks: Risk[]
+  history: { day: string; score: number; high: number; medium: number; low: number }[]
+}
+
+export interface Scan {
+  id: string
+  started_at: number
+  finished_at: number
+  status: 'running' | 'done' | 'stopped' | 'failed'
+  quick: boolean
+  auto: boolean
+  files: number
+  checked: number
+  bytes: number
+  findings: number
+  clamav: string
+  error: string
+}
+export interface ScanProgress {
+  files: number
+  checked: number
+  bytes: number
+  dir: string
+  step: string
+  findings: number
+}
+export interface MalwareStatus {
+  progress: ScanProgress | null
+  scans: Scan[]
+  high: number
+  medium: number
+  ignored: number
+  quarantined: number
+  clamav: boolean
+}
+export interface Finding {
+  id: string
+  kind: 'file' | 'process' | 'system'
+  path: string
+  rule: string
+  name: string
+  level: Level
+  detail: string
+  sha256: string
+  size: number
+  mtime: number
+  owner: string
+  movable: boolean
+  first_seen: number
+}
+export interface Quarantined {
+  id: string
+  path: string
+  rule: string
+  name: string
+  level: Level
+  detail: string
+  sha256: string
+  size: number
+  owner: string
+  at: number
+  by: string
+}
+export interface SecuritySettings {
+  schedule: 'off' | 'daily' | 'weekly'
+  weekday: number
+  hour: number
+  quick: boolean
+  clamav: boolean
+  online: boolean
+}
+
+export interface SiteIssue {
+  key: string
+  kind: 'vulnerable' | 'outdated' | 'debug' | 'writable' | 'exposed' | 'phpinfo' | 'adminer'
+  level: Level
+  name?: string
+  version?: string
+  fixed?: string
+  ref?: string
+  url?: string
+  text?: string
+  path?: string
+  ignored: boolean
+}
+export interface SiteRisk {
+  site_id: string
+  domain: string
+  checked_at: number
+  software: { kind: string; name: string; version: string }[]
+  packages: number
+  issues: SiteIssue[]
+  partial: boolean
+  online: boolean
+  failed: boolean
+}
+export interface SiteRisks {
+  sites: SiteRisk[]
+  running: boolean
+  done: number
+  total: number
+  online: boolean
+}
+
+export const levelLabels: Record<Level, string> = { high: 'High', medium: 'Medium', low: 'Low' }
+export const levelTone = { high: 'danger', medium: 'warn', low: 'neutral' } as const
+
+export const areaLabels: Record<string, string> = { network: 'Network', ssh: 'SSH', system: 'System', updates: 'Updates', access: 'Accounts', malware: 'Malware', sites: 'Websites' }
+
+export const issueLabels: Record<SiteIssue['kind'], string> = {
+  vulnerable: 'Known vulnerability',
+  outdated: 'Old version',
+  debug: 'Debug mode is on: errors show passwords and paths to visitors',
+  writable: 'Other users can change the configuration',
+  exposed: 'Backup or copy that anyone can download',
+  phpinfo: 'phpinfo() page that anyone can open',
+  adminer: 'Database tool that anyone can open',
+}
+
+export const scoreTone = (score: number) => (score >= 85 ? 'text-ok-text' : score >= 60 ? 'text-warn-text' : 'text-danger-text')
+export const scoreLabel = (score: number) => (score >= 85 ? 'Good' : score >= 60 ? 'Needs attention' : 'At risk')
+
+/** Days as chart points, at noon so a time zone never moves one to another day. */
+export const trend = (history: Risks['history']) => history.map((d) => ({ t: Date.parse(`${d.day}T12:00:00Z`) / 1000, v: [d.score] }))

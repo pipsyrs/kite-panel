@@ -177,6 +177,15 @@ const (
 	ReqSecurityOverview = "security.overview"
 	ReqSecurityBan      = "security.ban"
 	ReqSecurityUnban    = "security.unban"
+	ReqSecurityRisks    = "security.risks" // the server's own checks
+	ReqSecuritySite     = "security.site"  // software versions and risky files of one website
+
+	ReqMalwareStart      = "malware.start"
+	ReqMalwarePoll       = "malware.poll" // progress, and what was found since the last call
+	ReqMalwareStop       = "malware.stop"
+	ReqMalwareQuarantine = "malware.quarantine"
+	ReqMalwareRestore    = "malware.restore"
+	ReqMalwareDelete     = "malware.delete" // delete a file in the quarantine
 
 	ReqAppFile         = "app.file"         // read a catalog-listed config file
 	ReqAppAvailability = "app.availability" // versions of an app this host cannot install
@@ -312,3 +321,37 @@ type WAFIngestEvent struct {
 
 // WAFIngestBucket is the series resolution of fresh data, in seconds.
 const WAFIngestBucket = 300
+
+// MalwarePoll is the state of the malware scan the panel asked about.
+type MalwarePoll struct {
+	Known    bool            `json:"known"` // false: the agent was restarted since
+	Running  bool            `json:"running"`
+	Stopped  bool            `json:"stopped"`
+	Error    string          `json:"error,omitempty"`
+	Progress json.RawMessage `json:"progress,omitempty"`
+	Findings json.RawMessage `json:"findings,omitempty"`
+	More     bool            `json:"more"` // ask again right away
+	ClamAV   bool            `json:"clamav"`
+}
+
+// SiteSoftware is what a website is built with and what is wrong with its files.
+type SiteSoftware struct {
+	Missing bool        `json:"missing,omitempty"`
+	Partial bool        `json:"partial,omitempty"` // too many folders to read them all
+	Items   []SoftItem  `json:"items"`
+	Issues  []SoftIssue `json:"issues"`
+}
+
+type SoftItem struct {
+	Kind    string `json:"kind"` // wordpress | plugin | theme | composer
+	Name    string `json:"name"`
+	Title   string `json:"title,omitempty"`
+	Version string `json:"version"`
+	Path    string `json:"path"`
+}
+
+type SoftIssue struct {
+	Kind  string `json:"kind"` // debug | writable | exposed | phpinfo | adminer
+	Level string `json:"level"`
+	Path  string `json:"path"`
+}

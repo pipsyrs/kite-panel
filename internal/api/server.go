@@ -64,6 +64,7 @@ type Server struct {
 	onceMu      sync.Mutex  // held while a by-hand task is checked for a running twin and queued
 	cronDirty   atomic.Bool // a cron change could not reach the agent yet
 	wafHist     wafHistory
+	sec         secState
 	updating    atomic.Bool // a panel update is being installed
 	web         fs.FS
 	// Shutdown is called after a successful self-update so systemd restarts the new binary.
@@ -370,6 +371,20 @@ func (s *Server) Handler() http.Handler {
 
 	sec := auth.PermSecurity
 	p("GET /api/security", sec, s.securityOverview)
+	p("GET /api/security/risks", sec, s.getRisks)
+	p("POST /api/security/risks/fix", sec, s.fixRisks)
+	p("POST /api/security/risks/ignore", sec, s.ignoreRisk)
+	p("GET /api/security/settings", sec, s.getSecuritySettings)
+	p("PUT /api/security/settings", sec, s.putSecuritySettings)
+	p("GET /api/security/malware", sec, s.malwareStatus)
+	p("POST /api/security/malware/scan", sec, s.malwareScanStart)
+	p("POST /api/security/malware/stop", sec, s.malwareScanStop)
+	p("GET /api/security/malware/findings", sec, s.malwareFindings)
+	p("POST /api/security/malware/findings/{op}", sec, s.malwareAct)
+	p("GET /api/security/malware/quarantine", sec, s.quarantineList)
+	p("POST /api/security/malware/quarantine/{op}", sec, s.requireSudo(s.quarantineAct))
+	p("GET /api/security/sites", sec, s.siteRisks)
+	p("POST /api/security/sites/scan", sec, s.siteRisksScan)
 	p("POST /api/security/firewall/{op}", sec, s.firewallToggle)
 	p("POST /api/security/firewall/rules", sec, s.firewallAdd)
 	p("POST /api/security/firewall/rules/delete", sec, s.firewallDelete)

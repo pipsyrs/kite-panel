@@ -338,6 +338,7 @@ func (s *Server) StartWorkers(ctx context.Context) {
 	go s.watchUpdates(ctx)
 	go s.runMonitor(ctx)
 	go s.runWAFHistory(ctx)
+	go s.runSecurity(ctx)
 	go func() {
 		time.Sleep(10 * time.Second)
 		for {

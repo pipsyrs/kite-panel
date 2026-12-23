@@ -91,6 +91,14 @@ func NewRPC(dryRun bool) *RPC {
 	r.handlers[protocol.ReqProcessKill] = r.processKill
 	r.handlers[protocol.ReqReboot] = r.reboot
 	r.handlers[protocol.ReqSecurityOverview] = r.security(securityOverview)
+	r.handlers[protocol.ReqSecurityRisks] = r.security(securityRisks)
+	r.handlers[protocol.ReqSecuritySite] = r.siteSoftware
+	r.handlers[protocol.ReqMalwareStart] = r.malwareStart
+	r.handlers[protocol.ReqMalwarePoll] = r.malwarePoll
+	r.handlers[protocol.ReqMalwareStop] = r.malwareStop
+	r.handlers[protocol.ReqMalwareQuarantine] = r.malwareQuarantine
+	r.handlers[protocol.ReqMalwareRestore] = r.malwareBox(quarantineBox.restore)
+	r.handlers[protocol.ReqMalwareDelete] = r.malwareBox(quarantineBox.remove)
 	r.handlers[protocol.ReqSecurityBan] = r.security(f2bBan("banip"))
 	r.handlers[protocol.ReqSecurityUnban] = r.security(f2bBan("unbanip"))
 	return r

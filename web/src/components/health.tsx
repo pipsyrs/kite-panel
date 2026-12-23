@@ -680,6 +680,8 @@ function RulesCard() {
           <Checkbox label={t('Sign-in from a new address')} checked={data.login_new_ip} onChange={(e) => set('login_new_ip', e.target.checked)} />
           <Checkbox label={t('A panel update is available')} checked={data.update} onChange={(e) => set('update', e.target.checked)} />
           <Checkbox label={t('A website exceeds its disk quota')} description={t('Set the quota in the website\'s Monitoring tab.')} checked={data.quota} onChange={(e) => set('quota', e.target.checked)} />
+          <Checkbox label={t('The malware scan finds something new')} checked={data.malware} onChange={(e) => set('malware', e.target.checked)} />
+          <Checkbox label={t('A new high security risk appears')} checked={data.risks} onChange={(e) => set('risks', e.target.checked)} />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {num('ssl_days', t('SSL expires within (days)'), t('0 turns it off.'), 60)}

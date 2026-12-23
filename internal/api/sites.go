@@ -776,6 +776,9 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 			s.syncCron(ctx, nil)
 		}
 	}
+	if j.Action == spec.ActionSecurity || strings.HasPrefix(j.Action, "app.") {
+		s.sec.forget() // the risks are read again
+	}
 	if j.Action == catalog.ActionInstall && res.OK {
 		s.resyncMail(ctx) // a mail server installed again gets the domains the panel still has
 	}
