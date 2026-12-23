@@ -6,6 +6,7 @@
 set -euo pipefail
 
 REPO="${KITEPANEL_REPO:-pipsyrs/kite-panel}"
+RELEASE_KEY="MCowBQYDK2VwAyEA/Gl8oxQCdeq1Bbr2vdzcuqgVV9XXTPev1r8fVfAiU/I="  # ed25519, the same as in the panel
 KP_VERSION="${KITEPANEL_VERSION:-latest}"
 PORT="${KITEPANEL_PORT:-}"
 
@@ -27,7 +28,7 @@ command -v systemctl >/dev/null || die "systemd is required"
 
 say "Installing prerequisites"
 apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl tar logrotate >/dev/null
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl openssl tar logrotate >/dev/null
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 if [ -n "${KITEPANEL_TARBALL:-}" ]; then
@@ -42,6 +43,14 @@ else
   curl -fsSL --retry 3 -o "$TMP/kp.tar.gz" "$URL"
   curl -fsSL --retry 3 -o "$TMP/kp.tar.gz.sha256" "$URL.sha256"
   (cd "$TMP" && echo "$(cut -d' ' -f1 kp.tar.gz.sha256)  kp.tar.gz" | sha256sum -c --quiet) || die "checksum mismatch"
+  # The checksum comes from the same place as the file: only the signature proves who made it.
+  if [ "$REPO" = pipsyrs/kite-panel ]; then
+    curl -fsSL --retry 3 -o "$TMP/kp.sig" "$URL.sig"
+    printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$RELEASE_KEY" > "$TMP/key.pem"
+    base64 -d "$TMP/kp.sig" > "$TMP/kp.sig.bin" 2>/dev/null &&
+      openssl pkeyutl -verify -pubin -inkey "$TMP/key.pem" -rawin -in "$TMP/kp.tar.gz" -sigfile "$TMP/kp.sig.bin" >/dev/null 2>&1 ||
+      die "the signature of this release is not valid: nothing was installed"
+  fi
 fi
 tar -C "$TMP" -xzf "$TMP/kp.tar.gz"
 
@@ -54,7 +63,13 @@ install -d -o root -g root -m 0755 /opt/kitepanel /opt/kitepanel/bin
 install -d -o kitepanel -g kitepanel -m 0755 /opt/kitepanel/panel
 # Passable, not listable: website users start their apps from /etc/kitepanel/apps.
 install -d -m 0751 -g kitepanel /etc/kitepanel
-install -o kitepanel -g kitepanel -m 0755 "$TMP/kitepanel" /opt/kitepanel/panel/kitepanel
+PANEL=/opt/kitepanel/panel/kitepanel
+# Keep the version before for "roll back", and for the panel itself when it cannot update its database.
+# Its folder belongs to the panel's user: rename, so no link in there is followed.
+if [ -x "$PANEL" ] && ! cmp -s "$PANEL" "$TMP/kitepanel" && runuser -u kitepanel -- "$PANEL" version >/dev/null 2>&1; then
+  mv -fT "$PANEL" "$PANEL.bak"
+fi
+install -T -o kitepanel -g kitepanel -m 0755 "$TMP/kitepanel" "$PANEL"
 install -o root -g root -m 0755 "$TMP/kite-agent-linux-$ARCH" /opt/kitepanel/bin/kite-agent
 rm -f /opt/kitepanel/bin/kitepanel /opt/kitepanel/bin/kite-agent-linux-*  # layout of v0.1
 
