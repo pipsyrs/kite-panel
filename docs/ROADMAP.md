@@ -97,6 +97,7 @@
 - SFTP as an off-site backup target
 - phpMyAdmin single sign-on from the panel
 - Nginx snippets per website as a separate include
+- Security Center: risk checks with repair, malware scanner for the whole server with quarantine, website weaknesses (v0.37)
 
 ## Planned - v1.0
 See [V1-PLAN.md](V1-PLAN.md).

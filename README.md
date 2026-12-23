@@ -66,7 +66,8 @@ then request the SSL certificate once the DNS change is live.
 | **Backups** | Websites, databases, the panel or the whole server; manual or scheduled; full or partial restore; encrypted copies to S3-compatible storage or SFTP; import from Plesk |
 | **Monitoring** | Live charts and zoomable history (load, CPU, memory, disk, network, swap), a dashboard overview you arrange yourself, uptime checks, processes, and alerts by email, Telegram or webhook |
 | **WAF** | Blocks SQL injection, XSS, path traversal, command execution, scanners, bad and fake bots; custom rules with several conditions, rules per country, traffic limits per address, IP/user agent/URL lists, automatic bans, CDN support, simulated attacks, attack map, monthly/yearly CSV and PDF reports |
-| **Server security** | UFW, SSH hardening, Fail2ban and a security score. The SSH and panel ports always stay reachable. |
+| **Security Center** | Security score with trend, hourly risk checks with one-click repair, malware scanner for the whole server with quarantine (ClamAV optional), known vulnerabilities of WordPress and Composer packages (opt-in) |
+| **Server security** | UFW, SSH hardening and Fail2ban. The SSH and panel ports always stay reachable. |
 | **Login security** | Secret URL, two-factor login, captcha, throttling, IP allow-list, session list, audit log |
 | **Users** | Owner, admin, developer (only their own websites) and viewer (read-only) |
 | **Docker** | Containers, Compose projects, images, volumes and networks |
