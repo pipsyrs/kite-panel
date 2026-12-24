@@ -9,6 +9,16 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.41.0] - 2026-12-24
+
+### Added
+- **See the AI at work**: while an AI agent uses the panel, every page shows a frame in your theme colour, what the agent is doing and a **Stop** button that cuts it off at once. The button in the top bar moves along.
+- The Claude dialog lists the latest actions of the AI, including those that only read.
+- The address for claude.ai can be removed in the Claude dialog, with its certificate.
+
+### Changed
+- The address for claude.ai is managed in the Claude dialog only and no longer appears under Websites. An address set up with 0.40.0 moves there by itself; a website you already had stays listed.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added
