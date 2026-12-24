@@ -8,7 +8,7 @@ Only Claude is supported for now.
 
 1. Click the **Claude** button (robot icon) in the top bar. You need a role that may manage API keys.
 2. Choose what Claude may do and press the button of your Claude app. One click makes the connection and
-   - **Connect claude.ai**: opens Claude with the name and address filled in and copies the key, ready to paste;
+   - **Connect claude.ai** (after [its setup](#claudeai-desktop-and-mobile)): opens Claude with the name and address filled in and copies the key, ready to paste;
    - **Connect Claude Code**: copies the whole command, ready to paste in a terminal.
 3. The remaining steps stay on screen. The access key in them is shown only once.
 
@@ -36,11 +36,23 @@ Open the panel by an address the certificate covers. Download the certificate ag
 
 ### claude.ai, desktop and mobile
 
-These connect from Anthropic's servers, so the panel must be reachable from the internet on **port 443**
-with a **trusted certificate** (a domain with SSL); the button appears only then. In the Claude dialog
-choose **API key** sent as **Authorization: Bearer** and paste the key. By hand:
-[Connectors](https://claude.ai/customize/connectors) → Add → Add custom connector, address `https://your-panel/mcp`.
-On Team and Enterprise plans everyone who may use the connector shares the key.
+These connect from Anthropic's servers and only accept **port 443** with a **trusted certificate**. An
+address like `https://203.0.113.7:7800` does not work there, whatever the key. KitePanel sets up what is
+missing: in the dialog enter a domain and press **Set up for claude.ai** (administrators only).
+
+- It creates a small website with a Let's Encrypt certificate that passes on `/mcp` and nothing else; the
+  panel itself stays where it is. If the domain is already a website here, `/mcp` is added to it.
+- You need Nginx and Certbot from the App Store, open ports 80 and 443, and a name that points to this server.
+- No domain? The dialog suggests one from [sslip.io](https://sslip.io), e.g. `203-0-113-7.sslip.io`. That is a
+  free service of others: whoever runs it decides where the name points, and Claude sends the key there. Use
+  your own subdomain for lasting use. Let's Encrypt may also refuse such a name for a while when many people use it.
+- Do not use the name you open the panel with while it has its own certificate: browsers would then refuse the panel.
+
+Then press **Connect claude.ai**. In the Claude dialog choose **API key** sent as **Authorization: Bearer** and
+paste the key. By hand: [Connectors](https://claude.ai/customize/connectors) → Add → Add custom connector, with
+the address shown in the dialog. On Team and Enterprise plans everyone who may use the connector shares the key.
+
+To undo it, delete the website, or remove the marked lines under its **Nginx** tab.
 
 ## Access levels
 
@@ -73,4 +85,4 @@ Access ends immediately. In Claude Code also run `claude mcp remove <name>`.
 - Endpoint `POST /mcp`, Streamable HTTP with JSON answers, no sessions. Versions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26.
 - 120 requests per minute per connection. 20 wrong keys from one IP block it for 15 minutes.
 - The hidden entrance and the panel's IP allow-list do not apply to `/mcp`; each connection has its own allow-list.
-- Behind your own reverse proxy, forward `/mcp` with the `Authorization` header.
+- Behind your own reverse proxy, forward `/mcp` with the `Authorization` header. On the same server also set `X-Real-IP`, so that limits and allow-lists see the caller.
