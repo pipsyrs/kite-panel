@@ -9,6 +9,15 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.40.0] - 2026-12-24
+
+### Added
+- **Set up for claude.ai**: one button in the Claude dialog makes a panel on an IP address or another port reachable for claude.ai. It creates a small website with a free certificate that passes on only the connection to Claude. Use your own subdomain, or the suggested name from sslip.io if you have no domain. Claude Code uses it too, and then needs no certificate download.
+
+### Fixed
+- The Claude dialog offered to open claude.ai even when the panel could not be reached from there.
+- Behind Nginx on the same server, every Claude connection seemed to come from 127.0.0.1.
+
 ## [0.39.0] - 2026-12-24
 
 ### Added
