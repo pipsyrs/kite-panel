@@ -239,7 +239,7 @@ mv ${panel} ${panel}.bak; install -o kitepanel -g kitepanel -m 0755 /root/new/ki
     this.sh(`echo broken > ${this.docroot}/index.php`)
     await this.job('POST', '/api/backups/restore', { kind: 'site', target_id: sites[0].id, file: b.file }, 'restore')
     this.check('old backup restores', this.page('shop.test').includes('php works 200'), this.page('shop.test'))
-    await sleep(61_000 - (Date.now() % 60_000))
+    await sleep(65_000 - (Date.now() % 60_000)) // cron starts its jobs up to 2 s into the minute
     this.check('cron job runs', this.sh(`find /home /www -name cron-mark -mmin -1.5 2>/dev/null | head -1`) !== '')
     if (mail) {
       const t = this.tools()
