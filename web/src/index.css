@@ -179,6 +179,16 @@
   }
 }
 
+/* An AI agent is working in the panel: a frame in the theme colour around every page. */
+@keyframes kp-agent-glow {
+  50% { opacity: 0.55; }
+}
+.kp-agent-frame {
+  border: 3px solid var(--kp-primary);
+  box-shadow: inset 0 0 28px color-mix(in oklab, var(--kp-primary) 35%, transparent);
+  animation: kp-agent-glow 2.4s ease-in-out infinite;
+}
+
 /* Horizontal scrollers (tabs) scroll by swipe/shift-wheel without a visible bar. */
 @utility kp-noscrollbar {
   scrollbar-width: none;

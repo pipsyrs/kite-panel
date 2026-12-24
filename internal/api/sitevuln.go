@@ -62,7 +62,7 @@ type siteCheckState struct {
 var vulnDB = vulndb.New()
 
 func (s *Server) siteChecksDue(ctx context.Context) bool {
-	sites, err := s.store.ListSites(ctx, nil)
+	sites, err := s.userSites(ctx, nil)
 	if err != nil {
 		return false
 	}
@@ -80,7 +80,7 @@ func (s *Server) startSiteChecks(ctx context.Context) bool {
 	if x.running {
 		return false
 	}
-	sites, err := s.store.ListSites(ctx, nil)
+	sites, err := s.userSites(ctx, nil)
 	if err != nil {
 		return false
 	}
@@ -235,7 +235,7 @@ func (s *Server) siteIssueSummary(ctx context.Context, sites []*store.Site) (dom
 }
 
 func (s *Server) siteRisks(w http.ResponseWriter, r *http.Request) {
-	sites, err := s.store.ListSites(r.Context(), nil)
+	sites, err := s.userSites(r.Context(), nil)
 	if err != nil {
 		internalErr(w, r, err)
 		return

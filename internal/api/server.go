@@ -65,6 +65,7 @@ type Server struct {
 	cronDirty   atomic.Bool // a cron change could not reach the agent yet
 	wafHist     wafHistory
 	sec         secState
+	mcpCalls    mcpCalls
 	updating    atomic.Bool // a panel update is being installed
 	web         fs.FS
 	// Shutdown is called after a successful self-update so systemd restarts the new binary.
@@ -331,6 +332,7 @@ func (s *Server) Handler() http.Handler {
 	p("GET /api/mcp/certificate", auth.PermAPIKeys, s.mcpCertificate)
 	p("POST /api/mcp/connections", auth.PermAPIKeys, s.requireSudo(s.createMCP))
 	p("POST /api/mcp/domain", auth.PermTerminal, s.requireSudo(s.setupMCPDomain)) // writes nginx directives
+	p("DELETE /api/mcp/domain", auth.PermTerminal, s.requireSudo(s.removeMCPDomain))
 
 	p("GET /api/files/scopes", auth.PermFiles, s.fileSites)
 	p("GET /api/files", auth.PermFiles, s.filesGet(protocol.ReqFSList))

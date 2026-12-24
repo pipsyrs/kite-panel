@@ -210,7 +210,7 @@ func (s *Server) panelChecks(ctx context.Context) ([]spec.SecCheck, error) {
 	list := []spec.SecCheck{{ID: "two_factor", Area: "access", Level: "medium", OK: len(no2FA) == 0, Title: "Administrators use two-factor login", Risk: "Administrators without two-factor login",
 		Hint: "With only a password, a stolen one is enough to take over the server. Each of them turns it on in their own account.", Detail: strings.Join(no2FA, ", "), Link: "/profile"}}
 
-	sites, err := s.store.ListSites(ctx, nil)
+	sites, err := s.userSites(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

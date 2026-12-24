@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Bot, Copy, Download, ExternalLink, Globe, Loader2, Plus, Unplug } from 'lucide-react'
+import { Bot, Copy, Download, ExternalLink, Globe, Loader2, Plus, Trash2, Unplug } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { claudeCommand, claudeInstallLink, claudeStatus, connectionState, suggestDomain, type ClaudeState } from '../lib/claude'
+import { claudeCommand, claudeInstallLink, claudeStatus, connectionState, suggestDomain, type AgentCall, type ClaudeState } from '../lib/claude'
 import { ago, dateTime } from '../lib/format'
 import { useApi, usePollWhile } from '../lib/hooks'
 import { tt, useT } from '../lib/i18n'
+import { AgentFrame, AgentHistory, useAgent } from './agent'
 import type { ApiKey } from './apikeys'
 import { Alert, Badge, Button, buttonClass, ConfirmModal, CopyField, cx, Field, IconButton, Input, Modal, Segmented, Select, useCopy, useToast } from './ui'
 
@@ -14,8 +15,14 @@ interface McpInfo {
   path: string
   self_signed: boolean
   /** The website that passes /mcp on for claude.ai. */
-  public: { domain: string; url: string; state: 'preparing' | 'ready' | 'failed'; error: string } | null
+  public: { domain: string; url: string; state: 'preparing' | 'ready' | 'failed' | 'removing'; error: string; own: boolean; ssl_expires_at: number | null } | null
+  activity: AgentCall[]
+  /** The server's clock, in milliseconds. */
+  now: number
 }
+
+/** What it takes to cut a connection off. */
+type Connection = Pick<ApiKey, 'id' | 'name'>
 
 type App = 'code' | 'web'
 
@@ -52,25 +59,36 @@ function ClaudeButton() {
   const info = useApi<McpInfo>('/mcp')
   const [open, setOpen] = useState(false)
   const state = claudeStatus(info.data?.connections ?? [], Date.now() / 1000)
-  usePollWhile(true, info.reload, open ? 3000 : 60_000)
+  const agent = useAgent(info.data?.activity, info.data?.now, info.reload)
+  const [remove, setRemove] = useState<Connection | null>(null)
+  usePollWhile(true, info.reload, open ? 3000 : agent.work ? 10_000 : 60_000)
   const label = t('Claude: {status}', { status: info.data ? t(states[state].label) : '…' })
   return (
     <>
       <IconButton label={label} aria-haspopup="dialog" onClick={() => setOpen(true)} className="relative">
-        <Bot className="size-5" />
+        <Bot className={cx('size-5', agent.work && 'animate-pulse text-primary-text')} />
         <span className={cx('absolute right-1.5 bottom-1.5 size-2.5 rounded-full border-2 border-surface', states[state].dot)} aria-hidden />
       </IconButton>
-      {open && <ClaudeDialog info={info.data} error={info.error} reload={info.reload} onClose={() => setOpen(false)} />}
+      {open && <ClaudeDialog info={info.data} error={info.error} reload={info.reload} agent={agent} onRemove={setRemove} onClose={() => setOpen(false)} />}
+      {agent.work && <AgentFrame work={agent.work} onStop={() => setRemove({ id: agent.work!.key_id, name: agent.work!.connection })} />}
+      <DisconnectModal connection={remove} reload={info.reload} onClose={() => setRemove(null)} />
     </>
   )
 }
 
-function ClaudeDialog({ info, error, reload, onClose }: { info: McpInfo | null; error: string | null; reload: () => void; onClose: () => void }) {
+interface DialogProps {
+  info: McpInfo | null
+  error: string | null
+  reload: () => void
+  agent: ReturnType<typeof useAgent>
+  onRemove: (c: Connection) => void
+  onClose: () => void
+}
+
+function ClaudeDialog({ info, error, reload, agent, onRemove, onClose }: DialogProps) {
   const t = useT()
-  const toast = useToast()
   const [adding, setAdding] = useState(false)
   const [created, setCreated] = useState<{ id: string; token: string; app: App } | null>(null)
-  const [remove, setRemove] = useState<ApiKey | null>(null)
   const list = info?.connections ?? []
   const now = Date.now() / 1000
   const form = !!info && !created && (adding || list.length === 0)
@@ -129,7 +147,7 @@ function ClaudeDialog({ info, error, reload, onClose }: { info: McpInfo | null; 
                           {c.expires_at && ` · ${t('Expires {when}', { when: dateTime(c.expires_at) })}`}
                         </p>
                       </div>
-                      <IconButton label={t('Disconnect {name}', { name: c.name })} onClick={() => setRemove(c)}>
+                      <IconButton label={t('Disconnect {name}', { name: c.name })} onClick={() => onRemove(c)}>
                         <Unplug className="size-4" />
                       </IconButton>
                     </li>
@@ -139,29 +157,37 @@ function ClaudeDialog({ info, error, reload, onClose }: { info: McpInfo | null; 
               <Button variant="secondary" size="sm" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
                 {t('Add connection')}
               </Button>
-              {!webReady(info!) && <PublicSetup info={info!} reload={reload} />}
+              <PublicSetup info={info!} reload={reload} />
+              <AgentHistory calls={agent.calls} skew={agent.skew} />
             </div>
           )
         )}
       </Modal>
-      <ConfirmModal
-        open={!!remove}
-        title={t('Disconnect {name}?', { name: remove?.name })}
-        message={t('Claude loses access to this server immediately. You can connect it again at any time.')}
-        confirmLabel={t('Disconnect')}
-        danger
-        onClose={() => setRemove(null)}
-        onConfirm={async () => {
-          try {
-            await api.del(`/apikeys/${remove!.id}`)
-            reload()
-            toast('ok', tt('Claude disconnected'))
-          } catch (e) {
-            toast('danger', errorMessage(e))
-          }
-        }}
-      />
     </>
+  )
+}
+
+function DisconnectModal({ connection, reload, onClose }: { connection: Connection | null; reload: () => void; onClose: () => void }) {
+  const t = useT()
+  const toast = useToast()
+  return (
+    <ConfirmModal
+      open={!!connection}
+      title={t('Disconnect {name}?', { name: connection?.name })}
+      message={t('Claude loses access to this server immediately. Tasks already running on the server are finished. You can connect it again at any time with a new key.')}
+      confirmLabel={t('Disconnect')}
+      danger
+      onClose={onClose}
+      onConfirm={async () => {
+        try {
+          await api.del(`/apikeys/${connection!.id}`)
+          reload()
+          toast('ok', tt('Claude disconnected'))
+        } catch (e) {
+          toast('danger', errorMessage(e))
+        }
+      }}
+    />
   )
 }
 
@@ -240,7 +266,7 @@ function ConnectForm({ info, reload, onCancel, onCreated }: { info: McpInfo; rel
           )}
         </div>
       </form>
-      {!web && <PublicSetup info={info} reload={reload} />}
+      <PublicSetup info={info} reload={reload} />
     </div>
   )
 }
@@ -252,6 +278,7 @@ function PublicSetup({ info, reload }: { info: McpInfo; reload: () => void }) {
   const [domain, setDomain] = useState(info.public?.domain ?? suggestDomain(location.hostname, info.self_signed))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [removing, setRemoving] = useState(false)
   const preparing = info.public?.state === 'preparing'
   const problem = error || (info.public?.state === 'failed' ? info.public.error : '')
   const setup = async () => {
@@ -266,13 +293,24 @@ function PublicSetup({ info, reload }: { info: McpInfo; reload: () => void }) {
       setBusy(false)
     }
   }
+  if (!info.public && webReady(info)) return null // the panel itself can be reached
   return (
     <section className="space-y-3 rounded-lg border border-border p-4" aria-label={t('Set up for claude.ai')}>
       <div>
         <h3 className="text-[13px] font-medium">{t('claude.ai, desktop and mobile')}</h3>
         <p className="mt-1 text-xs text-muted">{t('claude.ai only connects to port 443 with a trusted certificate. KitePanel can set that up: a small website that passes on nothing but the connection to Claude.')}</p>
       </div>
-      {!can('terminal') ? (
+      {info.public?.state === 'ready' ? (
+        <div className="flex flex-wrap items-center gap-2 text-[13px]">
+          <Badge tone="ok">{t('Ready')}</Badge>
+          <span className="min-w-0 font-mono break-all">{info.public.domain}</span>
+          {info.public.ssl_expires_at && <span className="text-xs text-muted">{t('Certificate until {when}, renews by itself', { when: dateTime(info.public.ssl_expires_at) })}</span>}
+        </div>
+      ) : info.public?.state === 'removing' ? (
+        <p className="flex items-center gap-2 text-[13px]" role="status">
+          <Loader2 className="size-4 animate-spin text-primary" aria-hidden /> {t('Removing {domain}…', { domain: info.public.domain })}
+        </p>
+      ) : !can('terminal') ? (
         <p className="text-xs text-muted">{t('Ask an administrator to set this up.')}</p>
       ) : preparing ? (
         <p className="flex items-center gap-2 text-[13px]" role="status">
@@ -298,6 +336,33 @@ function PublicSetup({ info, reload }: { info: McpInfo; reload: () => void }) {
           </form>
         </>
       )}
+      {error && info.public?.state === 'ready' && <Alert>{tt(error)}</Alert>}
+      {can('terminal') && info.public && (info.public.state === 'ready' || info.public.state === 'failed') && (
+        <Button variant="secondary" size="sm" icon={<Trash2 className="size-4" />} onClick={() => setRemoving(true)}>
+          {t('Remove address')}
+        </Button>
+      )}
+      <ConfirmModal
+        open={removing}
+        title={t('Remove {domain}?', { domain: info.public?.domain })}
+        message={
+          info.public?.own
+            ? t('claude.ai can no longer connect through this address. Its certificate and its folder on the server are deleted.')
+            : t('claude.ai can no longer connect through this address. The website itself stays as it is.')
+        }
+        confirmLabel={t('Remove')}
+        danger
+        onClose={() => setRemoving(false)}
+        onConfirm={async () => {
+          setError('')
+          try {
+            await api.del('/mcp/domain')
+            reload()
+          } catch (e) {
+            setError(errorMessage(e))
+          }
+        }}
+      />
     </section>
   )
 }

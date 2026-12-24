@@ -29,6 +29,7 @@ type Event struct {
 	Type      string `json:"type"`
 	Data      any    `json:"data,omitempty"`
 	SiteID    string `json:"-"`
+	UserID    string `json:"-"` // only this user and admins
 	AdminOnly bool   `json:"-"`
 }
 
@@ -68,6 +69,8 @@ func (c *Client) sees(ev Event) bool {
 		return true
 	case ev.AdminOnly:
 		return false
+	case ev.UserID != "":
+		return c.UserID == ev.UserID
 	case ev.SiteID != "":
 		return c.Sites[ev.SiteID]
 	}

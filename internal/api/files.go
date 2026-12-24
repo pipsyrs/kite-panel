@@ -288,7 +288,7 @@ func (s *Server) fileSites(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	sites, err := s.store.ListSites(r.Context(), ids)
+	sites, err := s.userSites(r.Context(), ids)
 	if err != nil {
 		internalErr(w, r, err)
 		return
