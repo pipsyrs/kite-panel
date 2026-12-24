@@ -9,7 +9,10 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
-## [Unreleased]
+## [0.39.0] - 2026-12-24
+
+### Added
+- **Manage the server with Claude**: the new Claude button in the top bar shows whether Claude is connected and connects it with one click (MCP): claude.ai opens with the address filled in, and for Claude Code the whole command is copied. Choose read only, manage or full access; Claude never gets more than your own role, and each change it makes is marked in the activity log. See the [guide](docs/MCP.md).
 
 ### Changed
 - **Versions before 0.30.0 are end of life**: no more fixes, and updates from them are no longer tested. See the [upgrade notes](docs/UPGRADE.md#end-of-life-versions-before-0300).
