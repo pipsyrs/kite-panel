@@ -156,7 +156,7 @@ export function ApiKeys() {
       cell: (k) => (
         <span className="flex flex-wrap gap-1">
           {k.scopes.map((s) => (
-            <Badge key={s}>{s.replace('logs.', '')}</Badge>
+            <Badge key={s}>{s.replace('logs.', '').replace('mcp.', 'Claude: ')}</Badge>
           ))}
           {k.scopes.includes('logs.sites') && <span className="text-xs text-subtle">{k.site_ids ? tr('{length} site{v1}', { length: k.site_ids.length, v1: k.site_ids.length === 1 ? '' : 's' }) : tr('all sites')}</span>}
         </span>

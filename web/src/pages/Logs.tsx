@@ -209,6 +209,7 @@ const actionGroups = [
   { value: 'security.', label: 'Security' },
   { value: 'waf.', label: 'WAF' },
   { value: 'apikey.', label: 'API keys' },
+  { value: 'mcp.', label: 'Claude' },
   { value: 'panel.', label: 'Panel updates' },
 ]
 

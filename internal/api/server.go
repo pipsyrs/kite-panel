@@ -325,6 +325,12 @@ func (s *Server) Handler() http.Handler {
 	p("POST /api/apikeys", auth.PermAPIKeys, s.requireSudo(s.createAPIKey))
 	p("DELETE /api/apikeys/{id}", auth.PermAPIKeys, s.deleteAPIKey)
 
+	// Claude (MCP): connections are API keys with an mcp.* scope; tools call the routes above.
+	mux.Handle(mcpPath, s.mcpHandler(mux))
+	p("GET /api/mcp", auth.PermAPIKeys, s.getMCP)
+	p("GET /api/mcp/certificate", auth.PermAPIKeys, s.mcpCertificate)
+	p("POST /api/mcp/connections", auth.PermAPIKeys, s.requireSudo(s.createMCP))
+
 	p("GET /api/files/scopes", auth.PermFiles, s.fileSites)
 	p("GET /api/files", auth.PermFiles, s.filesGet(protocol.ReqFSList))
 	p("GET /api/files/sizes", auth.PermFiles, s.filesGet(protocol.ReqFSSizes))
@@ -468,7 +474,7 @@ func (s *Server) entryGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		entry := s.settings.Get("entry_path")
 		// Agents and API keys authenticate on their own; the API answers 404 to bad keys while hidden.
-		if entry == "" || strings.HasPrefix(r.URL.Path, "/api/agent/") || strings.HasPrefix(r.URL.Path, "/api/hooks/") || strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/api/health" {
+		if entry == "" || strings.HasPrefix(r.URL.Path, "/api/agent/") || strings.HasPrefix(r.URL.Path, "/api/hooks/") || strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/api/health" || r.URL.Path == mcpPath {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -490,8 +496,8 @@ func (s *Server) entryGuard(next http.Handler) http.Handler {
 func (s *Server) ipGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		list := s.settings.Get("ip_whitelist")
-		// API keys carry their own IP allow-list.
-		if list == "" || strings.HasPrefix(r.URL.Path, "/api/agent/") || strings.HasPrefix(r.URL.Path, "/api/v1/") || strings.HasPrefix(r.URL.Path, "/api/hooks/") {
+		// API keys and Claude connections carry their own IP allow-list.
+		if list == "" || r.URL.Path == mcpPath || strings.HasPrefix(r.URL.Path, "/api/agent/") || strings.HasPrefix(r.URL.Path, "/api/v1/") || strings.HasPrefix(r.URL.Path, "/api/hooks/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -680,6 +686,9 @@ func (s *Server) audit(r *http.Request, action, target string) {
 	name := ""
 	if u != nil {
 		id, name = &u.ID, u.Username
+	}
+	if k := mcpKeyFrom(r.Context()); k != nil {
+		target = strings.TrimSpace(target + " [Claude: " + k.Name + "]")
 	}
 	s.store.Audit(context.WithoutCancel(r.Context()), id, name, action, target, s.clientIP(r))
 }

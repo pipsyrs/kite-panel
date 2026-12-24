@@ -6,7 +6,8 @@ import (
 	"encoding/json"
 )
 
-// APIKey is a read-only key for the /api/v1 log API. The token itself is never stored.
+// APIKey is a read-only key for the /api/v1 log API or, with an mcp.* scope, a Claude connection.
+// The token itself is never stored.
 type APIKey struct {
 	ID         string   `json:"id"`
 	UserID     string   `json:"user_id"`
