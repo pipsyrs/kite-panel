@@ -2972,7 +2972,6 @@ const id: Record<string, string> = {
   'Claude loses access to this server immediately. You can connect it again at any time.': 'Claude langsung kehilangan akses ke server ini. Anda bisa menghubungkannya lagi kapan saja.',
   'Claude sees status, logs, websites and files, and changes nothing.': 'Claude melihat status, log, website, dan file, tanpa mengubah apa pun.',
   'Claude: {status}': 'Claude: {status}',
-  'claude.ai connects over the internet and needs the panel on port 443 with a trusted certificate (a domain name with SSL). This panel is not set up that way, so use Claude Code.': 'claude.ai terhubung lewat internet dan membutuhkan panel di port 443 dengan sertifikat tepercaya (domain dengan SSL). Panel ini belum diatur seperti itu, jadi gunakan Claude Code.',
   'claude.ai, desktop and mobile': 'claude.ai, desktop, dan mobile',
   'Connect to Claude': 'Hubungkan ke Claude',
   'Disconnect': 'Putuskan',
@@ -3000,6 +2999,15 @@ const id: Record<string, string> = {
   'Connect claude.ai': 'Hubungkan claude.ai',
   'Open Claude. The name and address of this panel are already filled in: check them and continue.': 'Buka Claude. Nama dan alamat panel ini sudah terisi: periksa lalu lanjutkan.',
   'Paste this in the terminal of your computer and press Enter:': 'Tempel ini di terminal komputer Anda lalu tekan Enter:',
+  'claude.ai only connects to port 443 with a trusted certificate. KitePanel can set that up: a small website that passes on nothing but the connection to Claude.': 'claude.ai hanya terhubung ke port 443 dengan sertifikat tepercaya. KitePanel bisa menyiapkannya: website kecil yang hanya meneruskan koneksi ke Claude.',
+  'Ask an administrator to set this up.': 'Minta administrator menyiapkannya.',
+  'Setting up {domain}. This takes about a minute.': 'Menyiapkan {domain}. Butuh sekitar satu menit.',
+  'It must point to this server, and ports 80 and 443 must be open. Your own subdomain is the safest choice.': 'Harus mengarah ke server ini, dan port 80 serta 443 harus terbuka. Subdomain sendiri adalah pilihan paling aman.',
+  'sslip.io is a free service of others that turns your IP address into a name. Whoever runs it decides where the name points, and your access key is sent there.': 'sslip.io adalah layanan gratis pihak lain yang mengubah IP menjadi nama. Pengelolanya menentukan ke mana nama itu mengarah, dan kunci akses Anda dikirim ke sana.',
+  'Set up for claude.ai': 'Siapkan untuk claude.ai',
+  'the website is no longer set up for Claude: set it up again': 'website ini tidak lagi disiapkan untuk Claude: siapkan ulang',
+  'use another name than the panel\'s own address, e.g. a subdomain for Claude': 'pakai nama selain alamat panel, misalnya subdomain khusus Claude',
+  'this website uses its own nginx config: choose another domain': 'website ini memakai config nginx sendiri: pilih domain lain',
 }
 
 export default id

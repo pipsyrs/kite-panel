@@ -86,6 +86,7 @@ func rpcFail(w http.ResponseWriter, status int, id json.RawMessage, e rpcError) 
 // mcpHandler serves the MCP endpoint; routes is where tool calls go.
 func (s *Server) mcpHandler(routes http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = s.mcpClient(r)
 		k, u, code, msg := s.tokenUser(w, r, mcpKeyPrefix)
 		if code == 0 && s.needs2FA(u) {
 			code, msg = 403, "turn on two-factor authentication in the panel first"
@@ -265,7 +266,12 @@ func (s *Server) getMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	keys = slices.DeleteFunc(keys, func(k *store.APIKey) bool { return mcpLevel(k) < 0 })
-	writeJSON(w, 200, map[string]any{"connections": keys, "path": mcpPath, "self_signed": s.selfTLS != nil})
+	public, err := s.mcpPublicInfo(r.Context())
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"connections": keys, "path": mcpPath, "self_signed": s.selfTLS != nil, "public": public})
 }
 
 func (s *Server) createMCP(w http.ResponseWriter, r *http.Request) {

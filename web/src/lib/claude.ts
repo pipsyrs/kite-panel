@@ -17,6 +17,20 @@ export function claudeStatus(list: Connection[], now: number): ClaudeState {
   return (['connected', 'waiting', 'expired'] as const).find((s) => all.includes(s)) ?? 'none'
 }
 
+/**
+ * A name for this server that claude.ai can use, "" when the user has to choose one. sslip.io turns
+ * an IP address into a name. The panel's own name does not fit while it has its own certificate.
+ */
+export function suggestDomain(host: string, selfSigned: boolean) {
+  const ip = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host)
+  if (ip) {
+    const [a, b] = [Number(ip[1]), Number(ip[2])]
+    const local = a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168)
+    return local ? '' : `${host.replaceAll('.', '-')}.sslip.io`
+  }
+  return selfSigned || !host.includes('.') || host.includes(':') ? '' : host
+}
+
 /** Opens claude.ai with the custom connector dialog filled in. The key is never part of the link. */
 export function claudeInstallLink(url: string, host: string) {
   const q = new URLSearchParams({ modal: 'add-custom-connector', connectorName: `KitePanel ${host}`, connectorUrl: url })

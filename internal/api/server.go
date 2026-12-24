@@ -330,6 +330,7 @@ func (s *Server) Handler() http.Handler {
 	p("GET /api/mcp", auth.PermAPIKeys, s.getMCP)
 	p("GET /api/mcp/certificate", auth.PermAPIKeys, s.mcpCertificate)
 	p("POST /api/mcp/connections", auth.PermAPIKeys, s.requireSudo(s.createMCP))
+	p("POST /api/mcp/domain", auth.PermTerminal, s.requireSudo(s.setupMCPDomain)) // writes nginx directives
 
 	p("GET /api/files/scopes", auth.PermFiles, s.fileSites)
 	p("GET /api/files", auth.PermFiles, s.filesGet(protocol.ReqFSList))
