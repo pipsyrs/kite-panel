@@ -2,6 +2,7 @@ import { UpdateBanner, UpdateMenu } from '../components/panelupdate'
 import { RepairMenu } from '../components/repair'
 import { RestartMenu } from '../components/restart'
 import { CleanMenu } from '../components/cleanup'
+import { ClaudeMenu } from '../components/claude'
 import { DownloadsMenu } from '../components/downloads'
 import { BackupLock } from '../components/backuplock'
 import { ErrorBoundary } from '../components/errorboundary'
@@ -182,6 +183,10 @@ function UserMenu() {
           >
             <UserCircle className="size-4 text-muted" /> {t('Profile & security')}
           </button>
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 md:hidden">
+            <span className="text-[13px]">{t('Language')}</span>
+            <LanguageToggle />
+          </div>
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 xl:hidden">
             <span className="text-[13px]">{t('Theme')}</span>
             <ThemeMenu />
@@ -306,12 +311,15 @@ export function AppLayout() {
           <CommandPalette />
           <div className="flex-1" />
           <LiveIndicator />
+          <ClaudeMenu />
           <UpdateMenu />
           <DownloadsMenu />
           <RepairMenu />
           <CleanMenu />
           <RestartMenu />
-          <LanguageToggle />
+          <div className="hidden md:block">
+            <LanguageToggle />
+          </div>
           <div className="hidden xl:block">
             <ThemeMenu />
           </div>

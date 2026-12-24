@@ -79,6 +79,12 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token 
 // requireAuth loads the session, rejects MFA-pending sessions and checks CSRF on writes.
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A tool call of a Claude connection, checked by mcpHandler. It has no session, so
+		// requireSudo refuses it.
+		if mcpKeyFrom(r.Context()) != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
 		c, err := r.Cookie(sessionCookie)
 		if err != nil {
 			writeErr(w, 401, "authentication required")

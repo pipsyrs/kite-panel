@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -124,57 +126,61 @@ func (k *keyRate) allow(id string, perMinute int64) bool {
 
 var apiRate = &keyRate{hits: map[string][2]int64{}}
 
+// tokenUser checks the bearer token (or X-API-Key) of a request: known, not expired, used from an
+// allowed address, within the rate limit and of an active user. Otherwise it returns a status and message.
+func (s *Server) tokenUser(w http.ResponseWriter, r *http.Request, prefix string) (*store.APIKey, *store.User, int, string) {
+	ip := s.clientIP(r)
+	if ok, wait := s.apiIP.Allowed(ip); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		return nil, nil, 429, "too many failed attempts"
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	if token == "" || token == r.Header.Get("Authorization") {
+		token = strings.TrimSpace(r.Header.Get("X-API-Key"))
+	}
+	if !strings.HasPrefix(token, prefix) || len(token) < 20 || len(token) > 100 {
+		s.apiIP.Fail(ip)
+		return nil, nil, 401, "missing or invalid API key"
+	}
+	k, err := s.store.APIKeyByHash(r.Context(), secure.Hash(token))
+	if err != nil {
+		if !isNotFound(err) {
+			slog.Error("read API key", "err", err)
+			return nil, nil, 500, "internal error"
+		}
+		s.apiIP.Fail(ip)
+		return nil, nil, 401, "missing or invalid API key"
+	}
+	if k.ExpiresAt != nil && *k.ExpiresAt <= time.Now().Unix() {
+		return nil, nil, 401, "API key expired"
+	}
+	if k.AllowedIPs != "" && !ipAllowed(ip, k.AllowedIPs) {
+		return nil, nil, 403, "this API key is not allowed from your IP address"
+	}
+	u, err := s.store.UserByID(r.Context(), k.UserID)
+	if err != nil || u.Disabled {
+		return nil, nil, 401, "the owner of this API key is disabled"
+	}
+	if !apiRate.allow(k.ID, 120) {
+		w.Header().Set("Retry-After", "60")
+		return nil, nil, 429, "rate limit: 120 requests per minute"
+	}
+	return k, u, 0, ""
+}
+
 func (s *Server) requireAPIKey(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := s.clientIP(r)
-		deny := func(code int, msg string) {
-			if code == 401 && s.settings.Get("entry_path") != "" {
-				writeErr(w, 404, "not found") // keep a hidden panel hidden
-				return
-			}
+		k, u, code, msg := s.tokenUser(w, r, apiKeyPrefix)
+		switch {
+		case code == 401 && s.settings.Get("entry_path") != "":
+			writeErr(w, 404, "not found") // keep a hidden panel hidden
+			return
+		case code == 401 || code == 403:
 			w.Header().Set("WWW-Authenticate", `Bearer realm="kitepanel"`)
 			writeErr(w, code, msg)
-		}
-		if ok, wait := s.apiIP.Allowed(ip); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			writeErr(w, 429, "too many failed attempts")
 			return
-		}
-		token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-		if token == "" || token == r.Header.Get("Authorization") {
-			token = strings.TrimSpace(r.Header.Get("X-API-Key"))
-		}
-		if !strings.HasPrefix(token, apiKeyPrefix) || len(token) < 20 || len(token) > 100 {
-			s.apiIP.Fail(ip)
-			deny(401, "missing or invalid API key")
-			return
-		}
-		k, err := s.store.APIKeyByHash(r.Context(), secure.Hash(token))
-		if err != nil {
-			if !isNotFound(err) {
-				internalErr(w, r, err)
-				return
-			}
-			s.apiIP.Fail(ip)
-			deny(401, "missing or invalid API key")
-			return
-		}
-		if k.ExpiresAt != nil && *k.ExpiresAt <= time.Now().Unix() {
-			deny(401, "API key expired")
-			return
-		}
-		if k.AllowedIPs != "" && !ipAllowed(ip, k.AllowedIPs) {
-			deny(403, "this API key is not allowed from your IP address")
-			return
-		}
-		u, err := s.store.UserByID(r.Context(), k.UserID)
-		if err != nil || u.Disabled {
-			deny(401, "the owner of this API key is disabled")
-			return
-		}
-		if !apiRate.allow(k.ID, 120) {
-			w.Header().Set("Retry-After", "60")
-			writeErr(w, 429, "rate limit: 120 requests per minute")
+		case code != 0:
+			writeErr(w, code, msg)
 			return
 		}
 		a, err := s.keyAccess(r.Context(), k, u)
@@ -182,6 +188,7 @@ func (s *Server) requireAPIKey(next http.Handler) http.Handler {
 			internalErr(w, r, err)
 			return
 		}
+		ip := s.clientIP(r)
 		s.apiIP.Reset(ip)
 		s.store.TouchAPIKey(context.WithoutCancel(r.Context()), k.ID, ip)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxAPIKey, a)))
@@ -493,30 +500,38 @@ func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	} else if owner.sites != nil && !auth.AllSites(u.Role) {
 		in.SiteIDs = owner.sites // a developer's key never widens when more sites are assigned later
 	}
-	ips := strings.Join(strings.Fields(strings.ReplaceAll(in.AllowedIPs, ",", " ")), ",")
-	for _, item := range strings.Split(ips, ",") {
-		if item != "" && !validIPOrCIDR(item) {
-			writeErr(w, 422, "invalid IP address or CIDR: "+truncate(item, 50))
-			return
-		}
-	}
-	if in.ExpiresIn < 0 || in.ExpiresIn > 3650 {
-		writeErr(w, 422, "expiry must be 0-3650 days")
+	ips, expires, err := keyLimits(in.AllowedIPs, in.ExpiresIn)
+	if err != nil {
+		writeErr(w, 422, err.Error())
 		return
 	}
 	token := apiKeyPrefix + secure.Token(32)
 	k := &store.APIKey{UserID: u.ID, Username: u.Username, Name: in.Name, Prefix: token[:12], TokenHash: secure.Hash(token),
-		Scopes: scopes, SiteIDs: in.SiteIDs, AllowedIPs: ips}
-	if in.ExpiresIn > 0 {
-		exp := time.Now().AddDate(0, 0, in.ExpiresIn).Unix()
-		k.ExpiresAt = &exp
-	}
+		Scopes: scopes, SiteIDs: in.SiteIDs, AllowedIPs: ips, ExpiresAt: expires}
 	if err := s.store.CreateAPIKey(r.Context(), k); err != nil {
 		internalErr(w, r, err)
 		return
 	}
 	s.audit(r, "apikey.created", k.Name+" ("+strings.Join(scopes, ",")+")")
 	writeJSON(w, 201, map[string]any{"key": k, "token": token})
+}
+
+// keyLimits checks a key's IP allow-list and its days until expiry (0 = never).
+func keyLimits(allowed string, days int) (string, *int64, error) {
+	ips := strings.Join(strings.Fields(strings.ReplaceAll(allowed, ",", " ")), ",")
+	for item := range strings.SplitSeq(ips, ",") {
+		if item != "" && !validIPOrCIDR(item) {
+			return "", nil, errors.New("invalid IP address or CIDR: " + truncate(item, 50))
+		}
+	}
+	if days < 0 || days > 3650 {
+		return "", nil, errors.New("expiry must be 0-3650 days")
+	}
+	if days == 0 {
+		return ips, nil, nil
+	}
+	exp := time.Now().AddDate(0, 0, days).Unix()
+	return ips, &exp, nil
 }
 
 func (s *Server) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
