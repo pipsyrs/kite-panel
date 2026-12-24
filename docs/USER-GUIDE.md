@@ -124,7 +124,8 @@ answer.
 Click the Claude button in the top bar to let Claude help manage the server. Choose **Read only**,
 **Manage** or **Full access** and follow the steps for Claude Code or claude.ai. The dot on the button
 shows whether it is connected. For claude.ai press **Set up for claude.ai** once: the panel arranges the name
-and its SSL. What Claude did is marked in the activity log. More in the [Claude guide](MCP.md).
+and its SSL, and you manage that address in the same dialog. While the AI works, the panel shows a frame, what it
+is doing and a **Stop** button. What Claude did is marked in the activity log. More in the [Claude guide](MCP.md).
 
 ## Users
 

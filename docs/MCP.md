@@ -52,7 +52,20 @@ Then press **Connect claude.ai**. In the Claude dialog choose **API key** sent a
 paste the key. By hand: [Connectors](https://claude.ai/customize/connectors) → Add → Add custom connector, with
 the address shown in the dialog. On Team and Enterprise plans everyone who may use the connector shares the key.
 
-To undo it, delete the website, or remove the marked lines under its **Nginx** tab.
+The address is managed in this dialog only and is not listed under Websites. **Remove address** deletes it
+with its certificate. If you used a website that already existed, that website stays listed and is kept.
+
+## See what the AI does
+
+While an AI agent works, every page of the panel shows a frame in your theme colour and what the agent is
+doing. **Stop** cuts its connection off at once; tasks already running on the server are finished. To let it
+back in, connect it again with a new key.
+
+- You see your own connections; owners and admins see those of everyone.
+- The panel sees the agent only while it uses a tool. The frame stays for 8 seconds after each one, so it can
+  disappear while the agent is thinking.
+- The Claude dialog lists the latest 50 actions, reads included, until the panel restarts. Changes are also in
+  the activity log. Contents of files and passwords are never shown.
 
 ## Access levels
 
