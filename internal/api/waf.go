@@ -262,7 +262,7 @@ func (s *Server) getWAF(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	sites, err := s.store.ListSites(r.Context(), nil)
+	sites, err := s.userSites(r.Context(), nil)
 	if err != nil {
 		internalErr(w, r, err)
 		return

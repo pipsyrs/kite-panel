@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 const (
 	mcpSiteKey    = "mcp.site" // id of that website
+	mcpService    = "mcp"      // store.Site.Service when it was made for this
 	mcpBlockBegin = "# KitePanel: Claude (begin)"
 	mcpBlockEnd   = "# KitePanel: Claude (end)"
 )
@@ -53,6 +55,16 @@ func withMCPBlock(snippet, block string) string {
 	return strings.TrimSpace(snippet + "\n\n" + block)
 }
 
+// withoutMCPBlock is the snippet as the user wrote it.
+func withoutMCPBlock(snippet string) string {
+	a := strings.Index(snippet, mcpBlockBegin)
+	b := strings.Index(snippet, mcpBlockEnd)
+	if a < 0 || b < a {
+		return snippet
+	}
+	return strings.TrimSpace(strings.TrimRight(snippet[:a], "\n") + "\n" + strings.TrimLeft(snippet[b+len(mcpBlockEnd):], "\n"))
+}
+
 // mcpClient takes the caller's address from nginx on this server, so that rate limits, allow-lists
 // and the activity log do not see 127.0.0.1 for everyone.
 func (s *Server) mcpClient(r *http.Request) *http.Request {
@@ -67,31 +79,41 @@ func (s *Server) mcpClient(r *http.Request) *http.Request {
 }
 
 type mcpPublic struct {
-	Domain string `json:"domain"`
-	URL    string `json:"url"`
-	State  string `json:"state"` // preparing | ready | failed
-	Error  string `json:"error"`
+	Domain       string `json:"domain"`
+	URL          string `json:"url"`
+	State        string `json:"state"` // preparing | ready | failed | removing
+	Error        string `json:"error"`
+	Own          bool   `json:"own"` // made for this, so removing it deletes the website
+	SSLExpiresAt *int64 `json:"ssl_expires_at"`
 }
 
-// mcpPublicInfo describes the website for claude.ai, nil when there is none.
-func (s *Server) mcpPublicInfo(ctx context.Context) (*mcpPublic, error) {
+// mcpSite is the website for claude.ai, nil when there is none.
+func (s *Server) mcpSite(ctx context.Context) (*store.Site, error) {
 	kv, err := s.store.Settings(ctx)
 	if err != nil || kv[mcpSiteKey] == "" {
 		return nil, err
 	}
 	x, err := s.store.SiteByID(ctx, kv[mcpSiteKey])
-	if isNotFound(err) || err == nil && x.Status == "deleting" {
+	if isNotFound(err) {
 		return nil, nil
 	}
-	if err != nil {
+	return x, err
+}
+
+// mcpPublicInfo describes the website for claude.ai, nil when there is none.
+func (s *Server) mcpPublicInfo(ctx context.Context) (*mcpPublic, error) {
+	x, err := s.mcpSite(ctx)
+	if err != nil || x == nil || x.Service == "" && x.Status == "deleting" {
 		return nil, err
 	}
-	out := &mcpPublic{Domain: x.Domain, URL: "https://" + x.Domain + mcpPath, State: "failed"}
+	out := &mcpPublic{Domain: x.Domain, URL: "https://" + x.Domain + mcpPath, State: "failed", Own: x.Service != "", SSLExpiresAt: x.SSLExpiresAt}
 	jobs, err := s.store.ListJobs(ctx, nil, x.ID, "", false, 1)
 	if err != nil {
 		return nil, err
 	}
 	switch {
+	case x.Status == "deleting" && len(jobs) > 0 && store.JobOpen(jobs[0].Status):
+		out.State = "removing"
 	case len(jobs) > 0 && store.JobOpen(jobs[0].Status):
 		out.State = "preparing"
 	case x.SSL && x.Status == "active" && x.NginxConf == "" && withMCPBlock(x.NginxSnippet, s.mcpBlock()) == x.NginxSnippet:
@@ -125,6 +147,24 @@ func (s *Server) setupMCPDomain(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "use another name than the panel's own address, e.g. a subdomain for Claude")
 		return
 	}
+	old, err := s.mcpSite(ctx)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	if old != nil && old.Domain == domain {
+		old = nil
+	}
+	if old != nil && old.Service != "" {
+		// Nobody would see it any more once another one takes its place.
+		if now, err := s.mcpPublicInfo(ctx); err != nil {
+			internalErr(w, r, err)
+			return
+		} else if now != nil && now.State != "failed" {
+			writeErr(w, 409, "remove the current address first")
+			return
+		}
+	}
 	sv, err := s.onlineHost(ctx)
 	if err != nil {
 		jobErr(w, r, err)
@@ -142,7 +182,7 @@ func (s *Server) setupMCPDomain(w http.ResponseWriter, r *http.Request) {
 	fresh := x == nil
 	switch {
 	case fresh:
-		x = &store.Site{Domain: domain, Aliases: []string{}, Type: "static", Enabled: true, UploadMB: 64, DocRoot: ".", Flat: true, ForceHTTPS: true, Note: "Claude (MCP)"}
+		x = &store.Site{Domain: domain, Aliases: []string{}, Type: "static", Enabled: true, UploadMB: 64, DocRoot: ".", Flat: true, ForceHTTPS: true, Note: "Claude (MCP)", Service: mcpService}
 		if code, err := s.checkSite(ctx, x); err != nil {
 			if code == 500 {
 				internalErr(w, r, err)
@@ -172,6 +212,9 @@ func (s *Server) setupMCPDomain(w http.ResponseWriter, r *http.Request) {
 	undo := func() {
 		if fresh {
 			_ = s.store.DeleteSite(context.WithoutCancel(ctx), x.ID)
+			if old != nil {
+				_ = s.store.SetSettings(context.WithoutCancel(ctx), map[string]string{mcpSiteKey: old.ID})
+			}
 		}
 	}
 
@@ -195,7 +238,7 @@ func (s *Server) setupMCPDomain(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	job, err := s.queueJobOnce(ctx, actorID(r), &x.ID, action, "Set up "+x.Domain+" for Claude", "", sp, nil)
+	job, err := s.queueJobOnce(ctx, actorID(r), &x.ID, action, "Set up for Claude "+x.Domain, "", sp, nil)
 	if err != nil {
 		if !fresh {
 			_ = s.store.SettleSite(ctx, x.ID, "error")
@@ -208,6 +251,69 @@ func (s *Server) setupMCPDomain(w http.ResponseWriter, r *http.Request) {
 		pendingCerts.Store(job.ID, certMode{})
 	}
 	s.audit(r, "mcp.domain_requested", x.Domain)
+	if old != nil && old.Service != "" { // a failed one
+		if _, err := s.dropMCPSite(r, old); err != nil {
+			slog.Error("remove the old address for Claude", "domain", old.Domain, "err", err)
+		}
+	}
+	writeJSON(w, 202, job)
+}
+
+// dropMCPSite deletes a website that was made for Claude, with its certificate.
+func (s *Server) dropMCPSite(r *http.Request, x *store.Site) (*store.Job, error) {
+	ctx := r.Context()
+	if err := s.store.SetSiteStatus(ctx, x.ID, "deleting"); err != nil {
+		return nil, err
+	}
+	job, err := s.queueJob(ctx, actorID(r), &x.ID, spec.ActionSiteDelete, "Remove from Claude "+x.Domain, "", spec.SiteDelete{Site: siteSpec(x), DeleteFiles: true})
+	if err != nil {
+		_ = s.store.SetSiteStatus(context.WithoutCancel(ctx), x.ID, x.Status)
+	}
+	return job, err
+}
+
+// removeMCPDomain undoes setupMCPDomain: it deletes the website made for Claude, or takes Claude
+// out of a website that has its own use.
+func (s *Server) removeMCPDomain(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	x, err := s.mcpSite(ctx)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	if x == nil {
+		writeErr(w, 404, "there is no address for claude.ai")
+		return
+	}
+	var job *store.Job
+	switch {
+	case x.Service != "":
+		s.openEnv(x)
+		job, err = s.dropMCPSite(r, x)
+	case x.Status == "deleting":
+		writeErr(w, 409, errSiteDeleting)
+		return
+	default:
+		s.openEnv(x)
+		before := x.NginxSnippet
+		if x.NginxSnippet = withoutMCPBlock(before); x.NginxSnippet != before {
+			if err = s.store.SetSiteSnippet(ctx, x.ID, x.NginxSnippet); err == nil {
+				job, err = s.queueJob(ctx, actorID(r), &x.ID, spec.ActionSiteApply, "Remove from Claude "+x.Domain, "", siteSpec(x))
+			}
+			if err != nil {
+				_ = s.store.SetSiteSnippet(context.WithoutCancel(ctx), x.ID, before)
+				_ = s.store.SettleSite(context.WithoutCancel(ctx), x.ID, x.Status)
+			}
+		}
+		if err == nil {
+			err = s.store.SetSettings(ctx, map[string]string{mcpSiteKey: ""})
+		}
+	}
+	if err != nil {
+		jobErr(w, r, err)
+		return
+	}
+	s.audit(r, "mcp.domain_removed", x.Domain)
 	writeJSON(w, 202, job)
 }
 

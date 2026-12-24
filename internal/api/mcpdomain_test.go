@@ -21,6 +21,12 @@ func (p *testPanel) mcpPublic() map[string]any {
 	return m
 }
 
+func (p *testPanel) raw(method, path string) string {
+	p.t.Helper()
+	w, _ := p.do(method, path, nil)
+	return w.Body.String()
+}
+
 func nextSiteJob(t *testing.T, jobs chan protocol.Job) (string, spec.Site) {
 	t.Helper()
 	select {
@@ -80,13 +86,89 @@ func TestMCPDomainSetup(t *testing.T) {
 	if m := p.mcpPublic(); m["state"] != "ready" {
 		t.Fatalf("after success: %v", m)
 	}
+	// It is managed in the Claude dialog only.
+	if w := p.raw("GET", "/api/sites"); strings.Contains(w, "sslip.io") {
+		t.Fatalf("in the website list: %s", w)
+	}
+	for method, path := range map[string]string{"GET": "/api/sites/" + sp.ID, "DELETE": "/api/sites/" + sp.ID} {
+		if w, _ := p.do(method, path, nil); w.Code != 404 {
+			t.Errorf("%s website: %d", method, w.Code)
+		}
+	}
+	if w, _ := p.do("POST", "/api/mcp/domain", map[string]string{"domain": "claude.example.net"}); w.Code != 409 {
+		t.Fatalf("a second address next to a working one: %d", w.Code)
+	}
+
+	// A broken one makes room for another name.
 	p.s.cfg.Addr = ":7900"
 	if m := p.mcpPublic(); m["state"] != "failed" || m["error"] == "" {
 		t.Fatalf("the panel moved to another port: %v", m)
 	}
-	_ = p.st.DeleteSite(ctx, sp.ID)
+	if w, out := p.do("POST", "/api/mcp/domain", map[string]string{"domain": "claude.example.net"}); w.Code != 202 {
+		t.Fatalf("replace: %d %v", w.Code, out)
+	}
+	old := sp.ID
+	_, sp = nextSiteJob(t, jobs)
+	j := <-jobs
+	var del spec.SiteDelete
+	_ = json.Unmarshal(j.Payload, &del)
+	if sp.Domain != "claude.example.net" || j.Action != spec.ActionSiteDelete || del.Site.ID != old || !del.DeleteFiles {
+		t.Fatalf("replace: %s, then %s %+v", sp.Domain, j.Action, del)
+	}
+	finish(true, "")
+
+	if w, out := p.do("DELETE", "/api/mcp/domain", nil); w.Code != 202 {
+		t.Fatalf("remove: %d %v", w.Code, out)
+	}
+	if j := <-jobs; j.Action != spec.ActionSiteDelete {
+		t.Fatalf("remove: %s", j.Action)
+	}
+	if m := p.mcpPublic(); m["state"] != "removing" {
+		t.Fatalf("while it is removed: %v", m)
+	}
+	finish(false, "disk error")
+	if m := p.mcpPublic(); m["state"] != "failed" || m["error"] != "disk error" {
+		t.Fatalf("not removed: %v", m)
+	}
+	if w, _ := p.do("DELETE", "/api/mcp/domain", nil); w.Code != 202 {
+		t.Fatalf("remove again: %d", w.Code)
+	}
+	<-jobs
+	finish(true, "")
 	if m := p.mcpPublic(); m != nil {
-		t.Fatalf("website deleted: %v", m)
+		t.Fatalf("removed: %v", m)
+	}
+	if w, _ := p.do("DELETE", "/api/mcp/domain", nil); w.Code != 404 {
+		t.Fatalf("nothing to remove: %d", w.Code)
+	}
+}
+
+// A website with its own use stays visible and stays when Claude is taken out again.
+func TestMCPDomainOnOwnWebsite(t *testing.T) {
+	p := newTestPanel(t, auth.RoleAdmin)
+	jobs := fakeAgent(t, p, store.InstalledApp{ID: "nginx", Version: "mainline"}, store.InstalledApp{ID: "certbot"})
+	p.login("")
+	ctx := context.Background()
+	x := &store.Site{Domain: "shop.example", Type: "static", SysUser: "kp_shop", Enabled: true, UploadMB: 64, DocRoot: ".", Flat: true}
+	if err := p.st.CreateSite(ctx, x); err != nil {
+		t.Fatal(err)
+	}
+	_ = p.st.SetSiteSnippet(ctx, x.ID, "gzip on;")
+	if w, out := p.do("POST", "/api/mcp/domain", map[string]string{"domain": "shop.example"}); w.Code != 202 {
+		t.Fatalf("setup: %d %v", w.Code, out)
+	}
+	nextSiteJob(t, jobs)
+	if w := p.raw("GET", "/api/sites"); !strings.Contains(w, "shop.example") {
+		t.Fatal("the user's own website is gone from the list")
+	}
+	if w, out := p.do("DELETE", "/api/mcp/domain", nil); w.Code != 202 {
+		t.Fatalf("remove: %d %v", w.Code, out)
+	}
+	if action, sp := nextSiteJob(t, jobs); action != spec.ActionSiteApply || sp.NginxSnippet != "gzip on;" {
+		t.Fatalf("remove: %s %q", action, sp.NginxSnippet)
+	}
+	if m := p.mcpPublic(); m != nil {
+		t.Fatalf("removed: %v", m)
 	}
 }
 
@@ -125,6 +207,11 @@ func TestWithMCPBlock(t *testing.T) {
 	} {
 		if got := withMCPBlock(in, block); got != want {
 			t.Errorf("%q: %q", in, got)
+		}
+		if in != hand && !strings.Contains(in, mcpBlockBegin) {
+			if got := withoutMCPBlock(withMCPBlock(in, block)); got != in {
+				t.Errorf("%q taken out: %q", in, got)
+			}
 		}
 	}
 }

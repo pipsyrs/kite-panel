@@ -267,12 +267,18 @@ func (s *Server) listSites(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	list, err := s.store.ListSites(r.Context(), ids)
+	list, err := s.userSites(r.Context(), ids)
 	if err != nil {
 		internalErr(w, r, err)
 		return
 	}
 	writeJSON(w, 200, list)
+}
+
+// userSites lists the websites people manage, without those the panel runs for its own features.
+func (s *Server) userSites(ctx context.Context, allow []string) ([]*store.Site, error) {
+	list, err := s.store.ListSites(ctx, allow)
+	return slices.DeleteFunc(list, func(x *store.Site) bool { return x.Service != "" }), err
 }
 
 // loadSite fetches a website the current user may see (404 otherwise, to avoid leaking ids).
@@ -289,6 +295,10 @@ func (s *Server) loadSite(w http.ResponseWriter, r *http.Request) (*store.Site, 
 		} else {
 			internalErr(w, r, err)
 		}
+		return nil, false
+	}
+	if x.Service != "" { // managed by the feature it belongs to
+		writeErr(w, 404, "website not found")
 		return nil, false
 	}
 	s.openEnv(x)
@@ -924,7 +934,7 @@ func (s *Server) sitesTraffic(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	sites, err := s.store.ListSites(r.Context(), ids)
+	sites, err := s.userSites(r.Context(), ids)
 	if err != nil {
 		internalErr(w, r, err)
 		return

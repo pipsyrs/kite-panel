@@ -206,7 +206,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"name": a.key.Name, "owner": a.user.Username, "scopes": scopes, "expires_at": a.key.ExpiresAt}
 	if a.can(ScopeSites) {
-		sites, _ := s.store.ListSites(r.Context(), a.sites)
+		sites, _ := s.userSites(r.Context(), a.sites)
 		names := []string{}
 		for _, x := range sites {
 			names = append(names, x.Domain)
@@ -309,7 +309,7 @@ func (s *Server) logSiteList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sites, err := s.store.ListSites(r.Context(), a.sites)
+	sites, err := s.userSites(r.Context(), a.sites)
 	if err != nil {
 		internalErr(w, r, err)
 		return
@@ -545,6 +545,9 @@ func (s *Server) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteAPIKey(r.Context(), id); err != nil {
 		internalErr(w, r, err)
 		return
+	}
+	if mcpLevel(k) >= 0 {
+		s.mcpStopped(k)
 	}
 	s.audit(r, "apikey.revoked", k.Name)
 	w.WriteHeader(204)

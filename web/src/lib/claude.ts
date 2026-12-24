@@ -42,3 +42,32 @@ export function claudeCommand(url: string, token: string, host: string) {
   const name = `kitepanel-${host.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '')}`
   return `claude mcp add --transport http --scope user ${name} ${url} --header "Authorization: Bearer ${token}"`
 }
+
+/** A tool call of the AI agent; times in milliseconds of the server's clock. */
+export interface AgentCall {
+  id: number
+  key_id: string
+  connection: string
+  title: string
+  detail: string
+  started_at: number
+  /** 0 while it runs. */
+  ended_at: number
+  ok: boolean
+  /** The connection was cut off. */
+  stopped: boolean
+}
+
+/** The agent thinks between two calls, which the panel cannot see: the indicator stays this long. */
+export const AGENT_LINGER = 8000
+
+/** What the agent is doing now, undefined when it is not working. Calls are newest first. */
+export function agentWork(calls: AgentCall[], now: number) {
+  const live = calls.filter((c) => !c.stopped)
+  return live.find((c) => !c.ended_at) ?? live.find((c) => now - c.ended_at < AGENT_LINGER)
+}
+
+/** Adds a call or replaces an earlier state of it. */
+export function withCall(calls: AgentCall[], c: AgentCall) {
+  return [c, ...calls.filter((x) => x.id !== c.id)].sort((a, b) => b.id - a.id).slice(0, 50)
+}

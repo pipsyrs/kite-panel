@@ -30,7 +30,7 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
 }
 
 // Server job titles are "<action> <target>": translate the action part.
-const titlePrefixes = ['Install WordPress on', 'Install Laravel on', 'Update kite-agent to', 'Reset password of FTP account', 'Restore full server backup', 'Publish database tools on port', 'Issue wildcard SSL for', 'Reset password of', 'Create FTP account', 'Delete FTP account', 'Create database', 'Delete database', 'Create website', 'Delete website', 'Update website', 'Issue SSL for', 'Pull images for', 'Run cron job', 'Restart app', 'Start app', 'Stop app', 'Build app', 'Back up', 'Configure', 'Restore', 'Edit', 'Pull']
+const titlePrefixes = ['Set up for Claude', 'Remove from Claude', 'Install WordPress on', 'Install Laravel on', 'Update kite-agent to', 'Reset password of FTP account', 'Restore full server backup', 'Publish database tools on port', 'Issue wildcard SSL for', 'Reset password of', 'Create FTP account', 'Delete FTP account', 'Create database', 'Delete database', 'Create website', 'Delete website', 'Update website', 'Issue SSL for', 'Pull images for', 'Run cron job', 'Restart app', 'Start app', 'Stop app', 'Build app', 'Back up', 'Configure', 'Restore', 'Edit', 'Pull']
 function translateTitle(s: string) {
   if (tt(s) !== s) return tt(s)
   const keep = /^Keep website logs for (\d+) days$/.exec(s)

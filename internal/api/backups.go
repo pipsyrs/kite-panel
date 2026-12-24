@@ -106,7 +106,9 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 	}
 	st, dt := []target{}, []target{}
 	for _, x := range sites {
-		st = append(st, target{ID: x.ID, Label: x.Domain})
+		if x.Service == "" {
+			st = append(st, target{ID: x.ID, Label: x.Domain})
+		}
 	}
 	for _, d := range dbs {
 		if d.Status == "active" {

@@ -125,7 +125,7 @@ func TestOpenReportsFailedUpgrade(t *testing.T) {
 	dir := t.TempDir()
 	files, _ := fs.Glob(migrations, "migrations/*.sql")
 	s := partial(t, dir, len(files)-1)
-	if _, err := s.DB.Exec(`CREATE TABLE malware_scans(x TEXT)`); err != nil { // in the way of the last one
+	if _, err := s.DB.Exec(`ALTER TABLE sites ADD COLUMN service TEXT`); err != nil { // in the way of the last one
 		t.Fatal(err)
 	}
 	s.Close()

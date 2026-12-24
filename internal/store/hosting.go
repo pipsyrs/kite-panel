@@ -50,10 +50,11 @@ type Site struct {
 	NginxSnippet   string            `json:"-"`             // directives included in the generated server blocks
 	HasSnippet     bool              `json:"nginx_snippet"`
 	DiskQuotaMB    int               `json:"disk_quota_mb"` // 0 = no quota; exceeding it raises an alert
+	Service        string            `json:"-"`             // panel feature the website belongs to ("mcp"); hidden from the lists
 	CreatedAt      int64             `json:"created_at"`
 }
 
-const siteCols = `id, domain, aliases, type, preset, php_version, proxy_url, runtime_version, app_port, app_command, app_build, app_env, ssl, force_https, enabled, upload_mb, note, status, ssl_expires_at, created_at, wildcard, ssl_dns, sys_user, error_pages, error_html, doc_root, nginx_conf, flat, docker_access, extras, git, web_server, web_port, web_conf, nginx_snippet, disk_quota_mb`
+const siteCols = `id, domain, aliases, type, preset, php_version, proxy_url, runtime_version, app_port, app_command, app_build, app_env, ssl, force_https, enabled, upload_mb, note, status, ssl_expires_at, created_at, wildcard, ssl_dns, sys_user, error_pages, error_html, doc_root, nginx_conf, flat, docker_access, extras, git, web_server, web_port, web_conf, nginx_snippet, disk_quota_mb, service`
 
 func scanSite(row interface{ Scan(...any) error }) (*Site, error) {
 	x := &Site{}
@@ -62,7 +63,7 @@ func scanSite(row interface{ Scan(...any) error }) (*Site, error) {
 	var errHTML string
 	err := row.Scan(&x.ID, &x.Domain, &aliases, &x.Type, &x.Preset, &x.PHPVersion, &x.ProxyURL,
 		&x.RuntimeVersion, &x.AppPort, &x.AppCommand, &x.AppBuild, &x.AppEnvSealed, &x.SSL, &x.ForceHTTPS, &x.Enabled,
-		&x.UploadMB, &x.Note, &x.Status, &exp, &x.CreatedAt, &x.Wildcard, &x.SSLDNS, &x.SysUser, &x.ErrorPages, &errHTML, &x.DocRoot, &x.NginxConf, &x.Flat, &x.DockerAccess, &x.Extras, &x.Git, &x.WebServer, &x.WebPort, &x.WebConf, &x.NginxSnippet, &x.DiskQuotaMB)
+		&x.UploadMB, &x.Note, &x.Status, &exp, &x.CreatedAt, &x.Wildcard, &x.SSLDNS, &x.SysUser, &x.ErrorPages, &errHTML, &x.DocRoot, &x.NginxConf, &x.Flat, &x.DockerAccess, &x.Extras, &x.Git, &x.WebServer, &x.WebPort, &x.WebConf, &x.NginxSnippet, &x.DiskQuotaMB, &x.Service)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -161,10 +162,10 @@ func (s *Store) CreateSite(ctx context.Context, x *Site) error {
 		x.WebServer = "nginx"
 	}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO sites(id, sys_user, domain, aliases, type, preset, php_version, proxy_url, runtime_version, app_port, app_command, app_build, app_env,
-		ssl, force_https, enabled, upload_mb, note, status, created_at, doc_root, flat, web_server, web_port)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, x.ID, x.SysUser, x.Domain, string(al), x.Type, x.Preset, x.PHPVersion, x.ProxyURL,
+		ssl, force_https, enabled, upload_mb, note, status, created_at, doc_root, flat, web_server, web_port, service)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, x.ID, x.SysUser, x.Domain, string(al), x.Type, x.Preset, x.PHPVersion, x.ProxyURL,
 		x.RuntimeVersion, x.AppPort, x.AppCommand, x.AppBuild, x.AppEnvSealed, x.SSL, x.ForceHTTPS, x.Enabled,
-		x.UploadMB, x.Note, "pending", now(), x.DocRoot, x.Flat, x.WebServer, x.WebPort)
+		x.UploadMB, x.Note, "pending", now(), x.DocRoot, x.Flat, x.WebServer, x.WebPort, x.Service)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return ErrConflict

@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kitepanel/kitepanel/internal/auth"
 	"github.com/kitepanel/kitepanel/internal/secure"
@@ -184,7 +185,9 @@ func (s *Server) mcpServe(w http.ResponseWriter, r *http.Request, routes http.Ha
 			rpcFail(w, 200, q.ID, rpcError{Code: -32602, Message: "unknown tool: " + truncate(p.Name, 100)})
 			return
 		}
+		end := s.mcpBegin(r.Context(), t, p.Arguments)
 		text, err := t.call(&mcpCaller{r: r, routes: routes}, p.Arguments)
+		end(err == nil)
 		if err != nil {
 			text = err.Error()
 		}
@@ -271,7 +274,8 @@ func (s *Server) getMCP(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"connections": keys, "path": mcpPath, "self_signed": s.selfTLS != nil, "public": public})
+	writeJSON(w, 200, map[string]any{"connections": keys, "path": mcpPath, "self_signed": s.selfTLS != nil, "public": public,
+		"activity": s.mcpActivity(userFrom(r.Context())), "now": time.Now().UnixMilli()})
 }
 
 func (s *Server) createMCP(w http.ResponseWriter, r *http.Request) {
