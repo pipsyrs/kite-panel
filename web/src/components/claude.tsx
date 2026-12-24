@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Bot, Copy, Download, ExternalLink, Plus, Unplug } from 'lucide-react'
+import { Bot, Copy, Download, ExternalLink, Globe, Loader2, Plus, Unplug } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { claudeCommand, claudeInstallLink, claudeStatus, connectionState, type ClaudeState } from '../lib/claude'
+import { claudeCommand, claudeInstallLink, claudeStatus, connectionState, suggestDomain, type ClaudeState } from '../lib/claude'
 import { ago, dateTime } from '../lib/format'
 import { useApi, usePollWhile } from '../lib/hooks'
 import { tt, useT } from '../lib/i18n'
@@ -13,15 +13,20 @@ interface McpInfo {
   connections: ApiKey[]
   path: string
   self_signed: boolean
+  /** The website that passes /mcp on for claude.ai. */
+  public: { domain: string; url: string; state: 'preparing' | 'ready' | 'failed'; error: string } | null
 }
 
 type App = 'code' | 'web'
 
-const mcpUrl = (info: McpInfo) => location.origin + info.path
-const command = (info: McpInfo, token: string) => claudeCommand(mcpUrl(info), token, location.hostname)
-const installLink = (info: McpInfo) => claudeInstallLink(mcpUrl(info), location.hostname)
+/** Where Claude connects: the website set up for it, else the panel itself. */
+const endpoint = (info: McpInfo) =>
+  info.public?.state === 'ready' ? { url: info.public.url, host: info.public.domain, trusted: true } : { url: location.origin + info.path, host: location.hostname, trusted: !info.self_signed }
+/** The name stays that of the panel, so a new address does not look like another server. */
+const command = (info: McpInfo, token: string) => claudeCommand(endpoint(info).url, token, location.hostname)
+const installLink = (info: McpInfo) => claudeInstallLink(endpoint(info).url, endpoint(info).host)
 /** claude.ai connects from the internet: port 443 and a trusted certificate. */
-const webReady = (info: McpInfo) => location.protocol === 'https:' && location.port === '' && !info.self_signed
+const webReady = (info: McpInfo) => info.public?.state === 'ready' || (location.protocol === 'https:' && location.port === '' && !info.self_signed)
 
 const states: Record<ClaudeState, { label: string; dot: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' }> = {
   none: { label: 'Not connected', dot: 'bg-subtle', tone: 'neutral' },
@@ -94,10 +99,11 @@ function ClaudeDialog({ info, error, reload, onClose }: { info: McpInfo | null; 
       >
         {error && <Alert>{error}</Alert>}
         {created && info ? (
-          <Steps info={info} token={created.token} start={created.app} connected={!!fresh?.last_used_at} />
+          <Steps info={info} reload={reload} token={created.token} start={created.app} connected={!!fresh?.last_used_at} />
         ) : form ? (
           <ConnectForm
             info={info}
+            reload={reload}
             onCancel={list.length > 0 ? () => setAdding(false) : undefined}
             onCreated={(c) => {
               setCreated(c)
@@ -133,6 +139,7 @@ function ClaudeDialog({ info, error, reload, onClose }: { info: McpInfo | null; 
               <Button variant="secondary" size="sm" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
                 {t('Add connection')}
               </Button>
+              {!webReady(info!) && <PublicSetup info={info!} reload={reload} />}
             </div>
           )
         )}
@@ -158,7 +165,7 @@ function ClaudeDialog({ info, error, reload, onClose }: { info: McpInfo | null; 
   )
 }
 
-function ConnectForm({ info, onCancel, onCreated }: { info: McpInfo; onCancel?: () => void; onCreated: (c: { id: string; token: string; app: App }) => void }) {
+function ConnectForm({ info, reload, onCancel, onCreated }: { info: McpInfo; reload: () => void; onCancel?: () => void; onCreated: (c: { id: string; token: string; app: App }) => void }) {
   const t = useT()
   const { copy } = useCopy()
   const [name, setName] = useState('Claude')
@@ -186,57 +193,116 @@ function ConnectForm({ info, onCancel, onCreated }: { info: McpInfo; onCancel?: 
     }
   }
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void connect(web ? 'web' : 'code')
-      }}
-    >
-      {error && <Alert>{error}</Alert>}
-      <div>
-        <div className="mb-1.5 text-[13px] font-medium">{t('What Claude may do')}</div>
-        <Segmented label="What Claude may do" value={access} onChange={setAccess} options={Object.entries(levels).map(([value, l]) => ({ value, label: l.label }))} />
-        <p className="mt-1.5 text-xs text-muted">{t(levels[access].hint)}</p>
-        <p className="mt-1 text-xs text-muted">{t('Never more than your own role allows. Users, panel settings, the terminal and restoring backups stay in the panel.')}</p>
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label={t('Name')} htmlFor="claude-name" hint={t('Shown in the activity log.')}>
-          <Input id="claude-name" value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
+    <div className="space-y-5">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void connect(web ? 'web' : 'code')
+        }}
+      >
+        {error && <Alert>{error}</Alert>}
+        <div>
+          <div className="mb-1.5 text-[13px] font-medium">{t('What Claude may do')}</div>
+          <Segmented label="What Claude may do" value={access} onChange={setAccess} options={Object.entries(levels).map(([value, l]) => ({ value, label: l.label }))} />
+          <p className="mt-1.5 text-xs text-muted">{t(levels[access].hint)}</p>
+          <p className="mt-1 text-xs text-muted">{t('Never more than your own role allows. Users, panel settings, the terminal and restoring backups stay in the panel.')}</p>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label={t('Name')} htmlFor="claude-name" hint={t('Shown in the activity log.')}>
+            <Input id="claude-name" value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label={t('Expires')} htmlFor="claude-exp">
+            <Select id="claude-exp" value={days} onChange={(e) => setDays(e.target.value)}>
+              <option value="30">{t('In 30 days')}</option>
+              <option value="90">{t('In 90 days')}</option>
+              <option value="365">{t('In 1 year')}</option>
+              <option value="0">{t('Never')}</option>
+            </Select>
+          </Field>
+        </div>
+        <Field label={t('Allowed IPs (optional)')} htmlFor="claude-ips" hint={t('For Claude Code: the address of your computer. Leave empty for claude.ai, which connects from Anthropic.')}>
+          <Input id="claude-ips" className="font-mono text-[13px]" value={ips} placeholder="203.0.113.10, 10.0.0.0/8" onChange={(e) => setIps(e.target.value)} />
         </Field>
-        <Field label={t('Expires')} htmlFor="claude-exp">
-          <Select id="claude-exp" value={days} onChange={(e) => setDays(e.target.value)}>
-            <option value="30">{t('In 30 days')}</option>
-            <option value="90">{t('In 90 days')}</option>
-            <option value="365">{t('In 1 year')}</option>
-            <option value="0">{t('Never')}</option>
-          </Select>
-        </Field>
-      </div>
-      <Field label={t('Allowed IPs (optional)')} htmlFor="claude-ips" hint={t('For Claude Code: the address of your computer. Leave empty for claude.ai, which connects from Anthropic.')}>
-        <Input id="claude-ips" className="font-mono text-[13px]" value={ips} placeholder="203.0.113.10, 10.0.0.0/8" onChange={(e) => setIps(e.target.value)} />
-      </Field>
-      {!web && <p className="text-xs text-muted">{t('claude.ai connects over the internet and needs the panel on port 443 with a trusted certificate (a domain name with SSL). This panel is not set up that way, so use Claude Code.')}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
-        {onCancel && (
-          <Button type="button" variant="secondary" onClick={onCancel}>
-            {t('Cancel')}
+        <div className="flex flex-wrap justify-end gap-2">
+          {onCancel && (
+            <Button type="button" variant="secondary" onClick={onCancel}>
+              {t('Cancel')}
+            </Button>
+          )}
+          <Button type={web ? 'button' : 'submit'} variant={web ? 'secondary' : 'primary'} icon={<Copy className="size-4" />} loading={busy === 'code'} disabled={!name.trim() || !!busy} onClick={web ? () => void connect('code') : undefined}>
+            {t('Connect Claude Code')}
           </Button>
-        )}
-        <Button type={web ? 'button' : 'submit'} variant={web ? 'secondary' : 'primary'} icon={<Copy className="size-4" />} loading={busy === 'code'} disabled={!name.trim() || !!busy} onClick={web ? () => void connect('code') : undefined}>
-          {t('Connect Claude Code')}
-        </Button>
-        {web && (
-          <Button type="submit" icon={<ExternalLink className="size-4" />} loading={busy === 'web'} disabled={!name.trim() || !!busy}>
-            {t('Connect claude.ai')}
-          </Button>
-        )}
-      </div>
-    </form>
+          {web && (
+            <Button type="submit" icon={<ExternalLink className="size-4" />} loading={busy === 'web'} disabled={!name.trim() || !!busy}>
+              {t('Connect claude.ai')}
+            </Button>
+          )}
+        </div>
+      </form>
+      {!web && <PublicSetup info={info} reload={reload} />}
+    </div>
   )
 }
 
-function Steps({ info, token, start, connected }: { info: McpInfo; token: string; start: App; connected: boolean }) {
+/** Makes the panel reachable for claude.ai: a name, its certificate and the way to /mcp. */
+function PublicSetup({ info, reload }: { info: McpInfo; reload: () => void }) {
+  const t = useT()
+  const { can } = useAuth()
+  const [domain, setDomain] = useState(info.public?.domain ?? suggestDomain(location.hostname, info.self_signed))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const preparing = info.public?.state === 'preparing'
+  const problem = error || (info.public?.state === 'failed' ? info.public.error : '')
+  const setup = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await api.post('/mcp/domain', { domain })
+      reload()
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="space-y-3 rounded-lg border border-border p-4" aria-label={t('Set up for claude.ai')}>
+      <div>
+        <h3 className="text-[13px] font-medium">{t('claude.ai, desktop and mobile')}</h3>
+        <p className="mt-1 text-xs text-muted">{t('claude.ai only connects to port 443 with a trusted certificate. KitePanel can set that up: a small website that passes on nothing but the connection to Claude.')}</p>
+      </div>
+      {!can('terminal') ? (
+        <p className="text-xs text-muted">{t('Ask an administrator to set this up.')}</p>
+      ) : preparing ? (
+        <p className="flex items-center gap-2 text-[13px]" role="status">
+          <Loader2 className="size-4 animate-spin text-primary" aria-hidden /> {t('Setting up {domain}. This takes about a minute.', { domain: info.public!.domain })}
+        </p>
+      ) : (
+        <>
+          {problem && <Alert>{tt(problem)}</Alert>}
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void setup()
+            }}
+          >
+            <Field label={t('Domain')} htmlFor="claude-domain" hint={t('It must point to this server, and ports 80 and 443 must be open. Your own subdomain is the safest choice.')}>
+              <Input id="claude-domain" className="font-mono text-[13px]" value={domain} placeholder="claude.example.com" spellCheck={false} autoCapitalize="none" onChange={(e) => setDomain(e.target.value.trim())} />
+            </Field>
+            {domain.endsWith('.sslip.io') && <p className="text-xs text-muted">{t('sslip.io is a free service of others that turns your IP address into a name. Whoever runs it decides where the name points, and your access key is sent there.')}</p>}
+            <Button type="submit" variant="secondary" icon={<Globe className="size-4" />} loading={busy} disabled={!domain}>
+              {t('Set up for claude.ai')}
+            </Button>
+          </form>
+        </>
+      )}
+    </section>
+  )
+}
+
+function Steps({ info, reload, token, start, connected }: { info: McpInfo; reload: () => void; token: string; start: App; connected: boolean }) {
   const t = useT()
   const [app, setApp] = useState<App>(start)
   return (
@@ -255,7 +321,7 @@ function Steps({ info, token, start, connected }: { info: McpInfo; token: string
       />
       {app === 'code' ? (
         <ol className="list-decimal space-y-4 pl-5 text-[13px]">
-          {info.self_signed && (
+          {!endpoint(info).trusted && (
             <li className="space-y-2">
               <p>{t("This panel uses its own certificate. Download it and tell Claude Code to trust it (add the line to your shell profile to keep it):")}</p>
               <a href="/api/mcp/certificate" download className={buttonClass('secondary', 'sm')}>
@@ -271,9 +337,10 @@ function Steps({ info, token, start, connected }: { info: McpInfo; token: string
           </li>
           <li>{t('Start Claude Code and ask it something about your server.')}</li>
         </ol>
+      ) : !webReady(info) ? (
+        <PublicSetup info={info} reload={reload} />
       ) : (
         <>
-          {!webReady(info) && <Alert tone="warn">{t('claude.ai connects over the internet and needs the panel on port 443 with a trusted certificate (a domain name with SSL). This panel is not set up that way, so use Claude Code.')}</Alert>}
           <ol className="list-decimal space-y-4 pl-5 text-[13px]">
             <li className="space-y-2">
               <p>{t('Open Claude. The name and address of this panel are already filled in: check them and continue.')}</p>
