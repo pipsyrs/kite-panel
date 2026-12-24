@@ -118,6 +118,14 @@ request-nya di **Blokade** lalu pilih **Izinkan IP ini** atau **Izinkan halaman 
 sebuah layanan mati, atau sertifikat akan habis. **Pemeriksaan uptime** (cari dengan Ctrl+K) mengecek apakah website
 Anda merespons.
 
+## Claude
+
+Klik tombol Claude di bilah atas agar Claude bisa membantu mengelola server. Pilih **Hanya baca**,
+**Kelola**, atau **Akses penuh**, lalu ikuti langkah untuk Claude Code atau claude.ai. Titik pada tombol
+menunjukkan status koneksi: abu-abu belum terhubung, kuning menunggu, hijau terhubung, merah kedaluwarsa.
+Yang dilakukan Claude ditandai di log aktivitas. claude.ai membutuhkan panel di port 443 dengan sertifikat
+tepercaya; selain itu gunakan Claude Code. Selengkapnya di [panduan Claude](MCP.md) (bahasa Inggris).
+
 ## Pengguna
 
 | Peran | Boleh |
