@@ -124,7 +124,8 @@ Klik tombol Claude di bilah atas agar Claude bisa membantu mengelola server. Pil
 **Kelola**, atau **Akses penuh**, lalu ikuti langkah untuk Claude Code atau claude.ai. Titik pada tombol
 menunjukkan status koneksi: abu-abu belum terhubung, kuning menunggu, hijau terhubung, merah kedaluwarsa.
 Yang dilakukan Claude ditandai di log aktivitas. Untuk claude.ai, tekan **Siapkan untuk claude.ai** sekali:
-panel membuat nama dan SSL-nya. Claude Code bisa langsung dipakai. Selengkapnya di [panduan Claude](MCP.md) (bahasa Inggris).
+panel membuat nama dan SSL-nya, dan alamat itu dikelola di dialog yang sama. Claude Code bisa langsung dipakai.
+Selama AI bekerja, panel menampilkan bingkai, apa yang sedang dikerjakan, dan tombol **Hentikan**. Selengkapnya di [panduan Claude](MCP.md) (bahasa Inggris).
 
 ## Pengguna
 
