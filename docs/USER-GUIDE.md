@@ -119,6 +119,12 @@ need, open the request under **Blockade** and choose
 service stops, or a certificate is about to expire. **Uptime checks** (search with Ctrl+K) test whether your websites
 answer.
 
+## Claude
+
+Click the Claude button in the top bar to let Claude help manage the server. Choose **Read only**,
+**Manage** or **Full access** and follow the steps for Claude Code or claude.ai. The dot on the button
+shows whether it is connected. What Claude did is marked in the activity log. More in the [Claude guide](MCP.md).
+
 ## Users
 
 | Role | May |

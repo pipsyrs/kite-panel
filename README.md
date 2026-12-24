@@ -220,7 +220,7 @@ the container is `--privileged`, so use it only for local testing. More actions:
 ## More
 
 **Guides:** [User guide](docs/USER-GUIDE.md) · [Panduan (Bahasa Indonesia)](docs/PANDUAN.md) ·
-[Admin guide](docs/ADMIN-GUIDE.md) · [Upgrade notes](docs/UPGRADE.md) · [Logs API](docs/LOGS-API.md)
+[Admin guide](docs/ADMIN-GUIDE.md) · [Upgrade notes](docs/UPGRADE.md) · [Logs API](docs/LOGS-API.md) · [Claude (MCP)](docs/MCP.md)
 
 [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md) · [Report a security problem](SECURITY.md) · [MIT License](LICENSE)
 
