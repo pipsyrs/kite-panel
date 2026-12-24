@@ -123,8 +123,8 @@ Anda merespons.
 Klik tombol Claude di bilah atas agar Claude bisa membantu mengelola server. Pilih **Hanya baca**,
 **Kelola**, atau **Akses penuh**, lalu ikuti langkah untuk Claude Code atau claude.ai. Titik pada tombol
 menunjukkan status koneksi: abu-abu belum terhubung, kuning menunggu, hijau terhubung, merah kedaluwarsa.
-Yang dilakukan Claude ditandai di log aktivitas. claude.ai membutuhkan panel di port 443 dengan sertifikat
-tepercaya; selain itu gunakan Claude Code. Selengkapnya di [panduan Claude](MCP.md) (bahasa Inggris).
+Yang dilakukan Claude ditandai di log aktivitas. Untuk claude.ai, tekan **Siapkan untuk claude.ai** sekali:
+panel membuat nama dan SSL-nya. Claude Code bisa langsung dipakai. Selengkapnya di [panduan Claude](MCP.md) (bahasa Inggris).
 
 ## Pengguna
 
