@@ -5,9 +5,9 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
-	github.com/coder/websocket v1.8.16
-	github.com/pkg/sftp v1.13.10
-	golang.org/x/crypto v0.61.0
+	github.com/coder/websocket v1.8.17
+	github.com/pkg/sftp v1.13.13
+	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.64.0
 )
