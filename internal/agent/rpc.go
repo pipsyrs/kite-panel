@@ -78,6 +78,7 @@ func NewRPC(dryRun bool) *RPC {
 	r.handlers[protocol.ReqDeployKey] = r.deployKey
 	r.handlers[protocol.ReqOffsiteList] = r.offsiteList
 	r.handlers[protocol.ReqBackupUpload] = r.backupUpload
+	r.handlers[protocol.ReqDBLogins] = r.dbLogins
 	r.handlers[protocol.ReqWAFIngest] = r.wafIngest
 	r.handlers[protocol.ReqWAFBans] = r.wafBansList
 	r.handlers[protocol.ReqWAFUnban] = r.wafUnban

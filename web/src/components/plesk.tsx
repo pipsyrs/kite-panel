@@ -2,10 +2,10 @@ import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { FileArchive, Trash2, Upload } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
+import { uploadBackupFile } from '../lib/backupupload'
 import { useApi, usePollWhile } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { bytes, dateTime } from '../lib/format'
-import { holdPage } from '../lib/page'
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmModal, EmptyState, Field, Input, Loading, Table, useToast } from './ui'
 
 interface PleskFile {
@@ -41,12 +41,6 @@ interface ImportResult {
   error?: string
 }
 
-const chunk = 2 << 20
-
-function randomID() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
-}
-
 /** Import websites and databases from a Plesk backup; the rest is listed to set up by hand. */
 export function PleskTab() {
   const t = useT()
@@ -59,19 +53,8 @@ export function PleskTab() {
   const upload = async () => {
     if (!file) return
     setSent(0)
-    const release = holdPage()
-    const id = randomID()
     try {
-      let res: { file?: string } = {}
-      for (let off = 0; off < file.size || off === 0; ) {
-        const end = Math.min(off + chunk, file.size)
-        const done = end >= file.size
-        const q = new URLSearchParams({ kind: 'plesk', id, offset: String(off), size: String(file.size), done: done ? '1' : '0' })
-        res = await api.upload<{ file?: string }>(`/backups/upload?${q}`, file.slice(off, end))
-        setSent(end)
-        if (done) break
-        off = end
-      }
+      const res = await uploadBackupFile(file, setSent, 'plesk')
       setFile(null)
       list.reload()
       if (res.file) setOpen(res.file)
@@ -79,7 +62,6 @@ export function PleskTab() {
       toast('danger', errorMessage(e))
     } finally {
       setSent(-1)
-      release()
     }
   }
   const busy = sent >= 0

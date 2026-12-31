@@ -41,13 +41,17 @@ func pleskDir(dry bool) string {
 	return filepath.Join(backupBaseRPC(dry), spec.PleskBackupName, spec.PleskBackupName)
 }
 
-// isPleskBackup reports whether a tar holds a Plesk description.
-func isPleskBackup(p string) bool {
+// isPleskBackup reports whether a tar holds a Plesk description; limit is how many bytes of it
+// are read to find out (0: all).
+func isPleskBackup(p string, limit int64) bool {
 	r, c, err := openOuter(p)
 	if err != nil {
 		return false
 	}
 	defer c.Close()
+	if limit > 0 {
+		r = io.LimitReader(r, limit)
+	}
 	tr := tar.NewReader(r)
 	for i := 0; i < 100_000; i++ {
 		h, err := tr.Next()

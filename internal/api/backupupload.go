@@ -2,6 +2,7 @@ package api
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
@@ -21,8 +22,9 @@ import (
 )
 
 // Backup uploads come in chunks (as file manager uploads do): POST
-// /api/backups/upload?kind=&target_id=&id=&offset=&size=&done=1 with the raw bytes.
-// Website, database and full server backups go to the agent; panel backups stay here.
+// /api/backups/upload?name=&id=&offset=&size=&done=1 with the raw bytes. What the file is a backup
+// of is found out from its content. Panel backups stay here, all others go to the agent. With
+// kind=plesk only a Plesk backup is accepted.
 
 var uploadIDRe = regexp.MustCompile(`^[a-f0-9]{16,64}$`)
 
@@ -41,7 +43,7 @@ func (s *Server) uploadBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	done := q.Get("done") == "1"
-	if kind == "panel" {
+	if kind == "" && (offset == 0 && isPanelArchive(body) || offset > 0 && s.panelUploadOpen(id)) {
 		file, err := s.uploadPanelChunk(id, offset, size, done, body)
 		if err != nil {
 			writeErr(w, 422, err.Error())
@@ -50,45 +52,52 @@ func (s *Server) uploadBackup(w http.ResponseWriter, r *http.Request) {
 		if done {
 			s.audit(r, "backup.uploaded", "panel "+file)
 		}
-		writeJSON(w, 200, map[string]any{"ok": true, "file": file})
+		writeJSON(w, 200, map[string]any{"ok": true, "file": file, "kind": "panel"})
 		return
 	}
-	p := map[string]any{"kind": kind, "id": id, "offset": offset, "size": size, "done": done, "data": base64.StdEncoding.EncodeToString(body)}
-	label := "full server"
-	switch kind {
-	case "full":
-		p["name"] = spec.FullBackupName
-	case spec.PleskBackupName:
-		p["name"], label = spec.PleskBackupName, "Plesk"
-	case "site", "database":
-		b, _, l, err := s.backupJobFor(r.Context(), kind, q.Get("target_id"))
-		if err != nil {
-			writeErr(w, 422, err.Error())
-			return
-		}
-		p["name"], p["engine"], label = b.Name(), b.Engine, l
-	default:
+	if kind != "" && kind != spec.PleskBackupName {
 		writeErr(w, 422, "invalid backup kind")
 		return
 	}
-	data, ok := s.fileCall(w, r, protocol.ReqBackupUpload, p)
+	name := []rune(q.Get("name"))
+	data, ok := s.fileCall(w, r, protocol.ReqBackupUpload, map[string]any{"kind": kind, "name": string(name[:min(len(name), 255)]), "id": id,
+		"offset": offset, "size": size, "done": done, "data": base64.StdEncoding.EncodeToString(body)})
 	if !ok {
 		return
 	}
 	if done {
 		var res struct {
 			File string `json:"file"`
+			Kind string `json:"kind"`
 		}
 		_ = json.Unmarshal(data, &res)
-		s.audit(r, "backup.uploaded", label+" "+res.File)
+		s.audit(r, "backup.uploaded", res.Kind+" "+res.File)
 	}
 	writeRaw(w, data)
+}
+
+// isPanelArchive reports whether the first bytes of a file are those of a panel backup.
+func isPanelArchive(head []byte) bool {
+	gz, err := gzip.NewReader(bytes.NewReader(head))
+	if err != nil {
+		return false
+	}
+	h, err := tar.NewReader(gz).Next()
+	return err == nil && (h.Name == "kitepanel.db" || h.Name == "secret.key")
+}
+
+func (s *Server) panelUploadDir() string { return filepath.Join(s.panelBackupDir(), ".upload") }
+
+// panelUploadOpen reports whether an upload was found to be a panel backup at its first chunk.
+func (s *Server) panelUploadOpen(id string) bool {
+	_, err := os.Lstat(filepath.Join(s.panelUploadDir(), id+".part"))
+	return err == nil
 }
 
 // uploadPanelChunk writes a panel backup upload into <data>/backups. The finished file must
 // hold exactly the panel database and key, like the archives the panel makes.
 func (s *Server) uploadPanelChunk(id string, offset, size int64, done bool, data []byte) (string, error) {
-	dir := filepath.Join(s.panelBackupDir(), ".upload")
+	dir := s.panelUploadDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}

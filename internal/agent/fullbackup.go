@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +31,9 @@ import (
 //	databases/<engine>-<name>.sql.gz|.dump
 //	sites/<domain>.tar.gz  website folders, extracted as each website's own user
 //	volumes/<name>.tar.gz  Docker volumes of Compose websites
+//
+// The backup of one website with more than its files (spec.ActionSiteBackup) has the same format,
+// with cert.tar.gz instead of the configs, as a plain .tar next to the website's other backups.
 
 const fullFormat = 1
 
@@ -73,6 +75,9 @@ type fullManifest struct {
 	Mail      *spec.FullMail        `json:"mail,omitempty"`
 	Firewall  bool                  `json:"firewall,omitempty"` // UFW was on
 	Configs   []string              `json:"configs"`
+	Domain    string                `json:"domain,omitempty"` // set in the backup of one website
+	Cert      bool                  `json:"cert,omitempty"`
+	Settings  bool                  `json:"settings,omitempty"` // of one website: cron jobs, logins, WAF
 	Warnings  []string              `json:"warnings,omitempty"`
 }
 
@@ -84,15 +89,19 @@ type dbUser struct {
 	Hash   string `json:"hash"`             // mysql: hex of authentication_string; postgres: rolpassword
 }
 
-func fullDir(base string) string { return filepath.Join(base, "full", spec.FullBackupName) }
+func fullDir(base string, j *spec.FullBackupJob) string {
+	return filepath.Join(base, j.Kind(), j.Name())
+}
 
-// FullBackup writes BackupRoot/full/server/server_<ts>.tar.gz and returns {"file","size","warnings"}.
+// FullBackup writes BackupRoot/full/server/server_<ts>.tar.gz, or with a domain
+// BackupRoot/site/<domain>/<domain>_<ts>.tar, and returns {"file","size","warnings"}.
 func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.RawMessage, error) {
 	if err := j.Validate(false); err != nil {
 		return nil, err
 	}
 	base := e.backupBase()
-	dir := fullDir(base)
+	dir := fullDir(base, &j)
+	one := j.Domain != "" // a single website
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -103,15 +112,15 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	}
 	defer os.RemoveAll(stage)
 	host, _ := os.Hostname()
-	m := fullManifest{Format: fullFormat, Created: time.Now().Unix(), Hostname: host, Sites: []spec.FullSite{}, Databases: []spec.FullDB{}, DBUsers: []dbUser{}, Configs: []string{}}
+	m := fullManifest{Format: fullFormat, Created: time.Now().Unix(), Hostname: host, Sites: []spec.FullSite{}, Databases: []spec.FullDB{}, DBUsers: []dbUser{}, Configs: []string{}, Domain: j.Domain, Settings: j.Settings}
 	warn := func(msg string) {
 		m.Warnings = append(m.Warnings, msg)
 		e.Log("warning: " + msg)
 	}
 	names := []string{"manifest.json"}
 
-	total := len(j.Databases) + len(j.Sites) + 3 // configs, writing and checking the archive
-	for _, more := range []bool{j.PanelFile != "", j.Mail != nil, j.Remote != nil} {
+	total := len(j.Databases) + len(j.Sites) + 2 // writing and checking the archive
+	for _, more := range []bool{!one, j.PanelFile != "", j.Mail != nil, j.Remote != nil} {
 		if more {
 			total++
 		}
@@ -119,8 +128,19 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	e.startSteps(total)
 
 	// Configs first: they are small.
-	e.beginStep("Server configs")
-	if e.DryRun {
+	if !one {
+		e.beginStep("Server configs")
+	}
+	if one {
+		if j.Cert {
+			if ok, err := e.backupCert(ctx, j.Domain, filepath.Join(stage, certMember)); err != nil {
+				warn("SSL certificate: " + err.Error())
+			} else if ok {
+				m.Cert = true
+				names = append(names, certMember)
+			}
+		}
+	} else if e.DryRun {
 		e.Log("would archive configs: " + strings.Join(fullConfigGlobs, " "))
 	} else {
 		if paths := existingPaths(fullConfigGlobs); len(paths) > 0 {
@@ -152,7 +172,7 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 		}
 	}
 
-	m.Firewall = !e.DryRun && ufwStatus(ctx).Active
+	m.Firewall = !one && !e.DryRun && ufwStatus(ctx).Active
 
 	if j.Mail != nil {
 		e.beginStep("Mail")
@@ -211,7 +231,8 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 		}
 		m.Sites = append(m.Sites, s)
 		// A flat website's home folder (SSH keys, git and tool settings) lives outside it.
-		if data := spec.SiteDataDir(s.Domain, s.Flat); data != spec.SiteBase(s.Domain) && fileExists(data) && !e.DryRun {
+		settings := !one || j.Settings
+		if data := spec.SiteDataDir(s.Domain, s.Flat); settings && data != spec.SiteBase(s.Domain) && fileExists(data) && !e.DryRun {
 			_ = os.MkdirAll(filepath.Join(stage, "sitedata"), 0o700)
 			if err := e.tarDir(ctx, data, filepath.Join(stage, "sitedata", s.Domain+".tar.gz"), "./tmp", "./logs"); err != nil {
 				warn("website " + s.Domain + " home folder: " + err.Error())
@@ -219,10 +240,12 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 				hasData = true
 			}
 		}
-		if c := e.backupCompose(ctx, s.Domain, filepath.Join(stage, "volumes"), warn); c != nil {
-			m.Compose = append(m.Compose, *c)
+		if !one || j.Volumes {
+			if c := e.backupCompose(ctx, s.Domain, filepath.Join(stage, "volumes"), warn); c != nil {
+				m.Compose = append(m.Compose, *c)
+			}
 		}
-		if l := captureLogins(s.Domain); len(l) > 0 {
+		if l := captureLogins(s.Domain); settings && len(l) > 0 {
 			if m.Logins == nil {
 				m.Logins = map[string][]ftpLogin{}
 			}
@@ -239,12 +262,20 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 		names = append(names, "volumes")
 	}
 	m.Apps = backupApps(ctx)
+	if one {
+		if len(m.Sites) == 0 {
+			return nil, errors.New("the website's files could not be backed up")
+		}
+		m.Apps = slices.DeleteFunc(m.Apps, func(a fullApp) bool {
+			return !slices.Contains(j.Apps, a.ID) && !slices.Contains(j.Apps, a.ID+"@"+a.Version)
+		})
+	}
 
 	mb, _ := json.MarshalIndent(m, "", "  ")
 	if err := os.WriteFile(filepath.Join(stage, "manifest.json"), mb, 0o600); err != nil {
 		return nil, err
 	}
-	name := uniqueBackupName(dir, spec.FullBackupName, ".tar.gz")
+	name := uniqueBackupName(dir, j.Name(), j.Ext())
 	final := filepath.Join(dir, name)
 	part := final + ".part"
 	defer os.Remove(part) // gone after the rename
@@ -252,7 +283,7 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 		return nil, err
 	}
 	e.beginStep("Writing the archive")
-	if err := e.packFull(ctx, stage, part, names); err != nil {
+	if err := e.packFull(ctx, stage, part, names, !one); err != nil {
 		return nil, err
 	}
 	e.beginStep(stepCheck)
@@ -266,14 +297,14 @@ func (e *Executor) FullBackup(ctx context.Context, j spec.FullBackupJob) (json.R
 	if fi, err := os.Stat(final); err == nil {
 		size = fi.Size()
 	}
-	e.Log(fmt.Sprintf("full backup %s (%d bytes, %d websites, %d databases)", final, size, len(m.Sites), len(m.Databases)))
+	e.Log(fmt.Sprintf("backup %s (%d bytes, %d websites, %d databases)", final, size, len(m.Sites), len(m.Databases)))
 	if j.Keep > 0 {
-		e.pruneBackups(dir, spec.FullBackupName, j.Keep)
+		e.pruneBackups(dir, j.Name(), j.Keep)
 	}
 	if j.Remote != nil {
 		e.beginStep(stepUpload)
 	}
-	if err := e.uploadOffsite(ctx, j.Remote, "full", spec.FullBackupName, final); err != nil {
+	if err := e.uploadOffsite(ctx, j.Remote, j.Kind(), j.Name(), final); err != nil {
 		return nil, offsiteErr(err)
 	}
 	out, _ := json.Marshal(map[string]any{"file": name, "size": size, "warnings": m.Warnings, "offsite": j.Remote != nil})
@@ -405,16 +436,11 @@ func (e *Executor) ensureDatabase(ctx context.Context, d spec.FullDB, users []db
 	if d.Engine == "mysql" {
 		var sql []string
 		if u != nil && u.Hash != "" && authPluginRe.MatchString(u.Plugin) && hexRe.MatchString(u.Hash) {
-			ver, _ := sqlOut(ctx, mysqlCLI(), "--version")
-			if strings.Contains(ver, "MariaDB") {
-				raw, _ := hex.DecodeString(u.Hash)
-				if !regexp.MustCompile(`^[A-Za-z0-9*+/=.$_-]{1,300}$`).Match(raw) {
-					return errors.New("unsupported password hash for " + d.User)
-				}
-				sql = append(sql, fmt.Sprintf("CREATE USER IF NOT EXISTS '%s'@'localhost' IDENTIFIED VIA %s USING '%s';", d.User, u.Plugin, raw))
-			} else {
-				sql = append(sql, fmt.Sprintf("CREATE USER IF NOT EXISTS '%s'@'localhost' IDENTIFIED WITH %s AS 0x%s;", d.User, u.Plugin, u.Hash))
+			create, err := loginSQL("CREATE", *u, mysqlIsMariaDB(ctx))
+			if err != nil {
+				return err
 			}
+			sql = append(sql, create)
 		}
 		sql = append(sql,
 			fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;", d.Name),
@@ -429,7 +455,11 @@ func (e *Executor) ensureDatabase(ctx context.Context, d spec.FullDB, users []db
 		if u == nil || !pgHashRe.MatchString(u.Hash) {
 			return errors.New("the user " + d.User + " is missing and its password was not in the backup")
 		}
-		if err := e.sqlExec(ctx, "runuser", psql, []string{fmt.Sprintf(`CREATE ROLE "%s" LOGIN PASSWORD '%s';`, d.User, u.Hash)}); err != nil {
+		create, err := loginSQL("CREATE", *u, false)
+		if err != nil {
+			return err
+		}
+		if err := e.sqlExec(ctx, "runuser", psql, []string{create}); err != nil {
 			return err
 		}
 	}
@@ -443,17 +473,21 @@ func (e *Executor) ensureDatabase(ctx context.Context, d spec.FullDB, users []db
 
 // --- restore ---
 
-// FullRestore restores the chosen parts of a full backup and returns {"restored","warnings"}.
+// FullRestore restores the chosen parts of a full backup, or of one website's backup when the job
+// has a domain, and returns {"restored","warnings"}.
 func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.RawMessage, error) {
 	if err := j.Validate(true); err != nil {
 		return nil, err
 	}
-	p := filepath.Join(fullDir(e.backupBase()), j.File)
+	p := filepath.Join(fullDir(e.backupBase(), &j), j.File)
 	e.startSteps(restoreSteps(peekFull(p), j.Parts))
 	e.beginStep(stepCheck) // before anything is changed
-	if _, err := e.checkFull(ctx, p); err != nil {
+	if m, err := e.checkFull(ctx, p); err != nil {
 		return nil, err
+	} else if m.Domain != j.Domain || j.Domain != "" && (len(m.Sites) != 1 || m.Sites[0].Domain != j.Domain) {
+		return nil, errors.New("this backup belongs to another target")
 	}
+	one := j.Domain != ""
 	f, closer, err := openFull(p)
 	if err != nil {
 		return nil, err
@@ -464,6 +498,7 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 	var sites []spec.FullSite // restored, with the panel rows
 	sftpRestored := false
 	var dbs []spec.FullDB
+	newLogins, logins := map[string]string{}, []string{} // one website: databases that get their login of the backup back
 	var mail *spec.FullMail
 	panelFile, panel := "", false
 	warn := func(msg string) {
@@ -490,6 +525,9 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 			if err := json.NewDecoder(io.LimitReader(tr, 32<<20)).Decode(m); err != nil || m.Format != fullFormat {
 				return nil, errNotFull
 			}
+			if one {
+				newLogins = asOnServer(m, &j, func(engine, user string) bool { return e.dbUserExists(ctx, engine, user) }, warn)
+			}
 			// Software first, so configs, databases and websites find what they need.
 			e.beginStep("Installing missing software")
 			e.installMissingApps(ctx, m.Apps, warn)
@@ -511,6 +549,10 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 		}
 		part := &stepReader{e: e, r: tr, size: h.Size}
 		switch {
+		case name == certMember && one && m.Cert && want("sites"):
+			if err := e.restoreCert(ctx, j.Domain, tr, warn); err != nil {
+				warn("SSL certificate: " + err.Error())
+			}
 		case name == "config.tar.gz" && want("configs"):
 			e.beginStep("Server configs")
 			if err := e.restoreConfigs(ctx, part, m.Apps, warn); err != nil {
@@ -543,9 +585,16 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 			}
 			if e.DryRun {
 				e.Log("would import " + d.Name)
-			} else if err := e.replaceFullDatabase(ctx, spec.BackupJob{Kind: "database", Engine: d.Engine, DBName: d.Name, DBUser: d.User}, part, name); err != nil {
+			} else if err := e.replaceFullDatabase(ctx, spec.BackupJob{Kind: "database", Engine: d.Engine, DBName: d.Name, DBUser: d.User}, part, name, one && hasDB(j.Databases, d)); err != nil {
 				warn("database " + d.Name + ": " + err.Error())
 				continue
+			}
+			if old, ok := newLogins[dbKey(d)]; ok {
+				if err := e.restoreDBLogin(ctx, d, m.DBUsers, old); err != nil {
+					warn("login of the database " + d.Name + ": " + err.Error())
+				} else {
+					logins = append(logins, dbKey(d))
+				}
 			}
 			restored = append(restored, "database "+d.Name)
 			dbs = append(dbs, d)
@@ -576,6 +625,12 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 				continue
 			}
 			e.beginStep("Website " + domain)
+			if one && len(j.Sites) == 1 {
+				if _, err := e.Backup(ctx, spec.BackupJob{Kind: "site", SiteUser: s.User, Domain: domain}); err != nil {
+					warn("website " + domain + ": the current files could not be backed up first, so they were not changed: " + err.Error())
+					continue
+				}
+			}
 			if err := e.restoreFullSite(ctx, s, part); err != nil {
 				warn("website " + domain + ": " + err.Error())
 				continue
@@ -598,7 +653,8 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 			warn("SFTP config: " + err.Error())
 		}
 	}
-	if want("configs") || want("sites") {
+	// One website: the panel applies its settings again when it is not there any more.
+	if !one && (want("configs") || want("sites")) {
 		e.reloadAfterRestore(ctx, &warnings)
 	}
 	if want("configs") && m.Firewall && !e.DryRun && !ufwStatus(ctx).Active {
@@ -619,7 +675,8 @@ func (e *Executor) FullRestore(ctx context.Context, j spec.FullBackupJob) (json.
 	} else if m.Panel != "" && !want("panel") {
 		e.Log("the panel's own data is in the backup too and was not restored")
 	}
-	out, _ := json.Marshal(map[string]any{"restored": restored, "warnings": warnings, "sites": sites, "databases": dbs, "mail": mail, "panel": panel})
+	out, _ := json.Marshal(map[string]any{"restored": restored, "warnings": warnings, "sites": sites, "databases": dbs, "mail": mail, "panel": panel,
+		"domain": j.Domain, "logins": logins, "cert": one && (e.DryRun && m.Cert || fileExists(certDir(j.Domain)+"/fullchain.pem"))})
 	return out, nil
 }
 
@@ -675,8 +732,20 @@ func (e *Executor) restoreFullSite(ctx context.Context, s spec.FullSite, r io.Re
 	return e.restoreSiteFiles(ctx, s.User, spec.SiteBase(s.Domain), r)
 }
 
-// replaceFullDatabase imports a dump over the current contents, which come back if it fails.
-func (e *Executor) replaceFullDatabase(ctx context.Context, b spec.BackupJob, r io.Reader, label string) error {
+// replaceFullDatabase imports a dump over the current contents, which come back if it fails. With
+// keep they stay as a backup of their own.
+func (e *Executor) replaceFullDatabase(ctx context.Context, b spec.BackupJob, r io.Reader, label string, keep bool) error {
+	load := func(ctx context.Context, r io.Reader, name string) error {
+		return e.importSuperuser(ctx, b, r, name) // the archive is trusted like the configs it holds
+	}
+	const notSaved = "the current contents could not be saved first, so nothing was changed"
+	if keep {
+		prev, err := e.safetyCopy(ctx, b)
+		if err != nil {
+			return errors.New(notSaved)
+		}
+		return e.replaceDatabase(ctx, b, r, label, prev, load)
+	}
 	dir, err := os.MkdirTemp(e.backupBase(), ".db-")
 	if err != nil {
 		return err
@@ -684,11 +753,9 @@ func (e *Executor) replaceFullDatabase(ctx context.Context, b spec.BackupJob, r 
 	defer os.RemoveAll(dir)
 	prev := filepath.Join(dir, "previous"+backupExt(b))
 	if err := e.backupDatabase(ctx, b, prev); err != nil {
-		return errors.New("the current contents could not be saved first, so nothing was changed")
+		return errors.New(notSaved)
 	}
-	return e.replaceDatabase(ctx, b, r, label, prev, func(ctx context.Context, r io.Reader, name string) error {
-		return e.importSuperuser(ctx, b, r, name) // the archive is trusted like the configs it holds
-	})
+	return e.replaceDatabase(ctx, b, r, label, prev, load)
 }
 
 // configAllowed reports whether a member of config.tar.gz may be written: only paths
@@ -811,7 +878,7 @@ func (e *Executor) reloadAfterRestore(ctx context.Context, warnings *[]string) {
 		}
 	}
 	if fileExists(sshDropIn) || fileExists(sftpDropIn) {
-		try([]string{"sshd", "-t"}, []string{"systemctl", "reload", "ssh"})
+		try([]string{"sshd", "-t"}, []string{"systemctl", "try-reload-or-restart", "ssh"})
 	}
 	if !e.DryRun && ufwStatus(ctx).Active {
 		_ = e.cmd(ctx, "ufw", "reload")

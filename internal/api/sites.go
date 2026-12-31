@@ -792,10 +792,10 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 	if j.Action == catalog.ActionInstall && res.OK {
 		s.resyncMail(ctx) // a mail server installed again gets the domains the panel still has
 	}
-	if !res.OK && !res.Stopped && (j.Action == spec.ActionBackup || j.Action == spec.ActionFullBackup) {
+	if !res.OK && !res.Stopped && (j.Action == spec.ActionBackup || j.Action == spec.ActionFullBackup || j.Action == spec.ActionSiteBackup) {
 		s.noteBackupFailed(ctx, backupLabel(j), res.Error)
 	}
-	if res.OK && res.Error != "" && j.Action == spec.ActionFullBackup {
+	if res.OK && res.Error != "" && (j.Action == spec.ActionFullBackup || j.Action == spec.ActionSiteBackup) {
 		s.noteBackupIncomplete(ctx, backupLabel(j), res.Error)
 	}
 	switch j.Action {
@@ -805,6 +805,9 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		}
 	case spec.ActionSiteApply:
 		_ = s.store.SettleSite(ctx, siteID, map[bool]string{true: "active", false: "error"}[res.OK])
+		if res.OK {
+			s.siteApplied(ctx, j, siteID)
+		}
 	case spec.ActionSiteInstall:
 		s.installDone(ctx, j, siteID, res)
 	case spec.ActionSiteClone, spec.ActionPleskImport:
@@ -894,7 +897,7 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		s.repairDone(ctx, j, res)
 	case spec.ActionClean:
 		s.cleanDone(ctx, j, res)
-	case spec.ActionBackup, spec.ActionRestore, spec.ActionFullBackup, spec.ActionFullRestore:
+	case spec.ActionBackup, spec.ActionRestore, spec.ActionFullBackup, spec.ActionFullRestore, spec.ActionSiteBackup, spec.ActionSiteRestore:
 		s.backupDone(ctx, j, res)
 	case spec.ActionDBCreate, spec.ActionDBDelete, spec.ActionDBPassword:
 		var p struct {

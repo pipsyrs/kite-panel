@@ -88,12 +88,15 @@ In a mail program: IMAP port 993 and SMTP port 465, both with SSL/TLS. The usern
 
 ## Backups
 
-- **Back up now** for one website, one database, the panel, or the whole server.
+- **Back up now** has three choices: **Full** (the whole server), **Website** and **Panel data**. For a website, tick what
+  goes with it: its databases, settings (cron jobs, logins, WAF), SSL certificate and Docker volumes. All of it is one file.
 - **Add schedule** repeats it daily or weekly and keeps the newest ones.
 - **Off-site storage** sends copies to S3-compatible storage or another server. Set a passphrase and keep it in a
   safe place: without it the copies cannot be opened.
-- **Restore** replaces the current files or database with the backup.
-- **Upload** takes a backup of another host, a `.sql` file, or (**Import from Plesk**) a Plesk backup.
+- **Restore** replaces the current files or databases with the backup. A website or database that was deleted is made
+  again with its old login, so it works without setting anything up.
+- **Upload backup** asks only for the file: a KitePanel or Plesk backup, website files of another host (`.tar.gz`, `.zip`) or a
+  database dump (`.sql`, `.sql.gz`, `.dump`). The panel finds out what it is; then choose **Restore** in the list.
 
 A backup you never restored is a guess. Try it once with a copy of a website.
 

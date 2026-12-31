@@ -1,6 +1,10 @@
 package api
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/kitepanel/kitepanel/internal/spec"
+)
 
 func TestCloneDBName(t *testing.T) {
 	taken := map[string]bool{"shop_copy": true}
@@ -16,7 +20,7 @@ func TestCloneDBName(t *testing.T) {
 func TestPleskIdent(t *testing.T) {
 	for in, want := range map[string]string{"wp_shop": "wp_shop", "My-DB.1": "my_db_1", "1abc": "db_1abc", "$$$": "", "a": "a_db",
 		"abcdefghijklmnopqrstuvwxyz0123456789": "abcdefghijklmnopqrstuvwxyz012345"} {
-		if got := identFrom(in); got != want {
+		if got := spec.DBIdent(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
 	}

@@ -2,6 +2,7 @@ package spec
 
 import (
 	"errors"
+	"strings"
 )
 
 // Database
@@ -36,6 +37,30 @@ func (d *Database) Validate(needPassword bool) error {
 
 var reserved = map[string]bool{"mysql": true, "information_schema": true, "performance_schema": true, "sys": true,
 	"root": true, "postgres": true, "template0": true, "template1": true, "admin": true, "debian-sys-maint": true}
+
+// DBIdent turns any name into a database identifier ("" when nothing is left).
+func DBIdent(name string) string {
+	var b strings.Builder
+	for _, c := range strings.ToLower(name) {
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '_':
+			b.WriteRune(c)
+		case c == '-' || c == '.' || c == '$':
+			b.WriteByte('_')
+		}
+	}
+	n := strings.Trim(b.String(), "_")
+	if n == "" {
+		return ""
+	}
+	if n[0] < 'a' || n[0] > 'z' {
+		n = "db_" + n
+	}
+	if len(n) < 2 {
+		n += "_db"
+	}
+	return strings.TrimRight(n[:min(len(n), 32)], "_")
+}
 
 // DBGrants lists the panel's MySQL databases whose grants are to be narrowed to exact names.
 type DBGrants struct {

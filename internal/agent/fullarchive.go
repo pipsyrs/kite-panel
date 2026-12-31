@@ -17,29 +17,34 @@ import (
 	"github.com/kitepanel/kitepanel/internal/spec"
 )
 
-// packFull writes the staged parts as one .tar.gz. The parts are compressed already, so the
-// outer gzip only stores them: compressing twice costs time and saves nothing.
-func (e *Executor) packFull(ctx context.Context, stage, dst string, names []string) error {
+// packFull writes the staged parts as one .tar.gz, or a plain .tar. The parts are compressed
+// already, so the outer gzip only stores them: compressing twice costs time and saves nothing.
+func (e *Executor) packFull(ctx context.Context, stage, dst string, names []string, zip bool) error {
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	gz, err := gzip.NewWriterLevel(f, gzip.NoCompression)
-	if err != nil {
-		return err
+	var out io.Writer = f
+	done := func() error { return nil }
+	if zip {
+		gz, err := gzip.NewWriterLevel(f, gzip.NoCompression)
+		if err != nil {
+			return err
+		}
+		out, done = gz, gz.Close
 	}
 	// The manifest goes first so a restore can plan before reading the big parts.
 	args := append([]string{"--create", "--file", "-", "-C", stage}, names...)
-	e.Log("$ tar " + strings.Join(args, " ") + " | gzip > " + dst)
+	e.Log("$ tar " + strings.Join(args, " ") + " > " + dst)
 	c := groupCommand(ctx, "tar", args...)
 	var stderr bytes.Buffer
-	c.Stdout, c.Stderr = gz, &stderr
+	c.Stdout, c.Stderr = out, &stderr
 	if err := c.Run(); err != nil {
 		e.logOutput(stderr.String())
 		return errors.New("could not write the backup archive")
 	}
-	if err := gz.Close(); err != nil {
+	if err := done(); err != nil {
 		return err
 	}
 	return f.Sync()
@@ -77,6 +82,9 @@ func (m *fullManifest) fullMembers() []string {
 	var out []string
 	if len(m.Configs) > 0 {
 		out = append(out, "config.tar.gz")
+	}
+	if m.Cert {
+		out = append(out, certMember)
 	}
 	if m.Panel != "" {
 		out = append(out, m.Panel)

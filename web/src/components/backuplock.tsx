@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { Loader2 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import type { Include } from '../lib/backup'
 import { duration } from '../lib/format'
 import { tt, useT } from '../lib/i18n'
 import { laterStep, parseStep } from '../lib/jobstep'
@@ -15,9 +16,10 @@ export interface BackupRequest {
   kind: string
   target_id: string
   format: string
+  include?: Include | null
 }
 
-const lockActions = new Set(['backup.run', 'backup.full', 'backup.restore', 'backup.full_restore'])
+const lockActions = new Set(['backup.run', 'backup.full', 'backup.site', 'backup.restore', 'backup.full_restore', 'backup.site_restore'])
 const isRestore = (j?: Job) => !!j && j.action.endsWith('restore')
 
 interface Lock {

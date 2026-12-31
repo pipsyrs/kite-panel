@@ -335,6 +335,9 @@ func (s *Server) queueDBDelete(ctx context.Context, actor *string, rec *store.Da
 	if err := s.store.SetDatabaseStatus(ctx, rec.ID, "deleting"); err != nil {
 		return nil, err
 	}
+	if err := s.store.KeepDatabaseLogin(ctx, rec.ID); err != nil {
+		slog.Warn("keep the login of a deleted database", "db", rec.Name, "err", err)
+	}
 	job, err := s.queueJob(ctx, actor, rec.SiteID, spec.ActionDBDelete, "Delete database "+rec.Name, rec.ID, d)
 	if err != nil {
 		_ = s.store.SetDatabaseStatus(context.WithoutCancel(ctx), rec.ID, rec.Status)
