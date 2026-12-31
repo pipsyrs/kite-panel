@@ -67,6 +67,7 @@ type Server struct {
 	pwLost      map[string]bool // databases whose reset was cut off: repeated when the agent is back
 	wafHist     wafHistory
 	sec         secState
+	wp          wpCheckState
 	mcpCalls    mcpCalls
 	updating    atomic.Bool // a panel update is being installed
 	web         fs.FS
@@ -264,6 +265,21 @@ func (s *Server) Handler() http.Handler {
 	p("POST /api/sites/{id}/app", auth.PermSitesManage, s.appControl)
 	p("POST /api/sites/{id}/build", auth.PermSitesManage, s.buildApp)
 	p("DELETE /api/sites/{id}", auth.PermSitesCreate, s.deleteSite)
+
+	p("GET /api/wordpress", auth.PermSitesManage, s.listWP)
+	p("GET /api/wordpress/stats", auth.PermSitesManage, s.wpStats)
+	p("GET /api/wordpress/directory", auth.PermSitesManage, s.wpDirectory)
+	p("GET /api/wordpress/sets", auth.PermSitesManage, s.listWPSets)
+	p("POST /api/wordpress/sets", auth.PermSitesCreate, s.saveWPSet) // shared by everyone
+	p("PUT /api/wordpress/sets/{id}", auth.PermSitesCreate, s.saveWPSet)
+	p("DELETE /api/wordpress/sets/{id}", auth.PermSitesCreate, s.deleteWPSet)
+	p("POST /api/wordpress/check", auth.PermSitesManage, s.checkAllWP)
+	p("POST /api/wordpress/copy", auth.PermSitesManage, s.copyWP)
+	p("GET /api/wordpress/{id}", auth.PermSitesManage, s.getWP)
+	p("POST /api/wordpress/{id}/check", auth.PermSitesManage, s.checkWP)
+	p("POST /api/wordpress/{id}/change", auth.PermSitesManage, s.changeWP)
+	p("POST /api/wordpress/{id}/login", auth.PermSitesManage, s.requireSudo(s.loginWP))
+	p("POST /api/wordpress/{id}/password", auth.PermSitesManage, s.requireSudo(s.passwordWP))
 
 	a("GET /api/databases", s.listDatabases)
 	p("GET /api/dbtools", auth.PermSitesManage, s.getDBTools) // holds the secret path

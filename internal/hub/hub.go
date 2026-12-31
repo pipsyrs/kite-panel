@@ -272,7 +272,7 @@ func (h *Hub) Request(ctx context.Context, serverID string, req protocol.Request
 	if err := h.send(serverID, protocol.TypeRequest, id, req); err != nil {
 		return protocol.Response{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, protocol.RequestTime(req.Kind)+time.Second)
 	defer cancel()
 	select {
 	case r := <-ch:

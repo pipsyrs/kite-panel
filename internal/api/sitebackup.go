@@ -40,12 +40,23 @@ func (s *Server) startSiteBackup(ctx context.Context, userID *string, id string,
 	if err != nil || x.Service != "" {
 		return nil, errors.New("website not found")
 	}
+	j, err := s.siteBackupJob(ctx, userID != nil, x, keep, include)
+	if err != nil {
+		return nil, err
+	}
+	j.Remote = s.offsiteRemote(ctx)
+	return s.queueJobOnce(ctx, userID, &x.ID, spec.ActionSiteBackup, "Back up "+x.Domain, "", j, map[string]any{"kind": "site", "target": x.ID})
+}
+
+// siteBackupJob is what the agent needs to back up a website. With strict a database that is
+// asked for but gone is an error; a schedule goes on without it.
+func (s *Server) siteBackupJob(ctx context.Context, strict bool, x *store.Site, keep int, include *spec.BackupInclude) (*spec.FullBackupJob, error) {
 	if len(include.More) > maxMoreDatabases {
 		return nil, errors.New("too many databases")
 	}
 	j := spec.FullBackupJob{Domain: x.Domain, Sites: []spec.FullSite{{Domain: x.Domain, User: x.SysUser, Flat: x.Flat}}, Databases: []spec.FullDB{},
 		Settings: include.Settings, Cert: include.SSL && x.SSL, Volumes: include.Volumes && x.Type == "compose", Apps: siteApps(x),
-		Keep: keep, Remote: s.offsiteRemote(ctx)}
+		Keep: keep}
 	if j.Cert {
 		j.Apps = append(j.Apps, "certbot")
 	}
@@ -62,7 +73,7 @@ func (s *Server) startSiteBackup(ctx context.Context, userID *string, id string,
 		j.Databases = append(j.Databases, spec.FullDB{Engine: d.Engine, Name: d.Name, User: d.Username})
 		ids = append(ids, d.ID)
 	}
-	if userID != nil { // a schedule goes on without a database that was deleted since
+	if strict {
 		for _, m := range include.More {
 			if !slices.Contains(ids, m) {
 				return nil, errors.New("database not found")
@@ -85,7 +96,7 @@ func (s *Server) startSiteBackup(ctx context.Context, userID *string, id string,
 	if err := j.Validate(false); err != nil {
 		return nil, err
 	}
-	return s.queueJobOnce(ctx, userID, &x.ID, spec.ActionSiteBackup, "Back up "+x.Domain, "", j, map[string]any{"kind": "site", "target": x.ID})
+	return &j, nil
 }
 
 // restoreSiteBackup restores a website backup that holds more than files. A website or database

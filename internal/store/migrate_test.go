@@ -125,7 +125,7 @@ func TestOpenReportsFailedUpgrade(t *testing.T) {
 	dir := t.TempDir()
 	files, _ := fs.Glob(migrations, "migrations/*.sql")
 	s := partial(t, dir, len(files)-1)
-	if _, err := s.DB.Exec(`ALTER TABLE backup_schedules ADD COLUMN include TEXT`); err != nil { // in the way of the last one
+	if _, err := s.DB.Exec(`CREATE TABLE wp_sets (id TEXT)`); err != nil { // in the way of the last one
 		t.Fatal(err)
 	}
 	s.Close()

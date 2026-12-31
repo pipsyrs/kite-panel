@@ -104,21 +104,29 @@ func (st *SiteStats) finish(a *siteAgg) {
 func computeSiteStats(domain string, hours int, now time.Time) *SiteStats {
 	st := newSiteStats(hours, now)
 	a := newSiteAgg()
+	st.Approx = walkAccess(domain, st.Since, func(e LogEntry) { st.add(a, e) })
+	st.finish(a)
+	return st
+}
+
+// walkAccess hands a website's requests since a time to fn, from the current and the rotated
+// logs, in no fixed order. It reports whether it stopped early because there were too many.
+func walkAccess(domain string, since int64, fn func(LogEntry)) (approx bool) {
 	lines := 0
 	// each handles one line; newestFirst files stop at the first line older than the range.
 	each := func(line []byte, newestFirst bool) (cont, older bool) {
 		if lines++; lines > maxCountLines {
-			st.Approx = true
+			approx = true
 			return false, false
 		}
 		e, ok := parseAccess(string(line))
 		if !ok {
 			return true, false
 		}
-		if e.Time < st.Since {
+		if e.Time < since {
 			return !newestFirst, true
 		}
-		st.add(a, e)
+		fn(e)
 		return true, false
 	}
 	base := siteStatsRoot + "/" + domain + "/access.log"
@@ -129,15 +137,15 @@ func computeSiteStats(domain string, hours int, now time.Time) *SiteStats {
 			reachedOld = reachedOld || older
 			return cont
 		})
-		if reachedOld || st.Approx {
+		if reachedOld || approx {
 			break
 		}
 	}
 	// Older days are gzip-compressed by logrotate (daily, delaycompress).
-	for i := 2; !reachedOld && !st.Approx && i <= 31; i++ {
+	for i := 2; !reachedOld && !approx && i <= 31; i++ {
 		name := fmt.Sprintf("%s.%d.gz", base, i)
 		fi, err := os.Stat(name)
-		if err != nil || fi.ModTime().Unix() < st.Since {
+		if err != nil || fi.ModTime().Unix() < since {
 			break
 		}
 		scanGzip(name, func(l []byte) bool {
@@ -145,8 +153,7 @@ func computeSiteStats(domain string, hours int, now time.Time) *SiteStats {
 			return cont
 		})
 	}
-	st.finish(a)
-	return st
+	return approx
 }
 
 // scanGzip feeds the lines of a rotated log, oldest first.

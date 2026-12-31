@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/kitepanel/kitepanel/internal/spec"
 )
@@ -139,41 +138,63 @@ func (e *Executor) copySiteFiles(ctx context.Context, from, to spec.Site) error 
 	if e.DryRun {
 		return nil
 	}
-	fromCred, err := userCred(from.User)
-	if err != nil {
+	rerr, werr, err := e.pipeAs(ctx,
+		pipeEnd{user: from.User, env: cloneEnv, args: append([]string{"tar"}, args...)},
+		pipeEnd{user: to.User, env: cloneEnv, args: []string{"tar", "-C", dst, "--no-same-owner", "-xpf", "-"}})
+	switch {
+	case err != nil:
 		return err
-	}
-	toCred, err := userCred(to.User)
-	if err != nil {
-		return err
-	}
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		return err
-	}
-	var stderr bytes.Buffer
-	tar := exec.CommandContext(ctx, "tar", args...)
-	tar.Env, tar.Dir = cloneEnv, "/"
-	tar.Stdout, tar.Stderr = pw, &limitBuf{b: &stderr, n: 64 << 10}
-	tar.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Credential: fromCred}
-	if err := tar.Start(); err != nil {
-		pr.Close()
-		pw.Close()
-		return err
-	}
-	pw.Close()
-	xerr := e.cmdInputAs(ctx, cloneEnv, toCred, pr, "tar", "-C", dst, "--no-same-owner", "-xpf", "-")
-	pr.Close()
-	cerr := tar.Wait()
-	e.logOutput(stderr.String())
-	if xerr != nil {
+	case werr != nil:
 		return errors.New("could not write the copy's files (see log)")
-	}
-	var ee *exec.ExitError
-	if cerr != nil && !(errors.As(cerr, &ee) && ee.ExitCode() == 1) { // 1: files changed while read
+	case rerr != nil && !tarChanged(rerr):
 		return errors.New("could not read the original's files (see log)")
 	}
 	return nil
+}
+
+// tarChanged reports whether tar only noticed files that changed while it read them.
+func tarChanged(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && ee.ExitCode() == 1
+}
+
+// pipeEnd is a command run as a website's user.
+type pipeEnd struct {
+	user string
+	env  []string
+	args []string
+}
+
+// pipeAs feeds what one website's user reads to a command of another's.
+func (e *Executor) pipeAs(ctx context.Context, from, to pipeEnd) (rerr, werr, err error) {
+	fromCred, err := userCred(from.user)
+	if err != nil {
+		return nil, nil, err
+	}
+	toCred, err := userCred(to.user)
+	if err != nil {
+		return nil, nil, err
+	}
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	var stderr bytes.Buffer
+	c := groupCommand(ctx, from.args[0], from.args[1:]...)
+	c.Env, c.Dir = from.env, "/"
+	c.Stdout, c.Stderr = pw, &limitBuf{b: &stderr, n: 64 << 10}
+	c.SysProcAttr.Credential = fromCred
+	if err := c.Start(); err != nil {
+		pr.Close()
+		pw.Close()
+		return nil, nil, err
+	}
+	pw.Close()
+	werr = e.cmdInputAs(ctx, to.env, toCred, pr, to.args[0], to.args[1:]...)
+	pr.Close()
+	rerr = c.Wait()
+	e.logOutput(stderr.String())
+	return rerr, werr, nil
 }
 
 // limitBuf keeps the first n bytes written to it.

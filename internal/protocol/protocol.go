@@ -1,7 +1,10 @@
 // Package protocol defines the JSON messages exchanged between controller and agent over WebSocket.
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Message types.
 const (
@@ -217,7 +220,22 @@ const (
 	ReqSiteDisk = "site.disk"   // last disk usage count per website and database (counted in the background)
 	ReqPMASSO   = "dbtools.sso" // one-time phpMyAdmin login for a database user
 	ReqPlesk    = "plesk"       // uploaded Plesk backups: list, scan, delete
+
+	ReqWPFind     = "wp.find"     // which websites hold a WordPress, read from their files
+	ReqWPInfo     = "wp.info"     // version, plugins, themes and updates of one WordPress
+	ReqWPLogin    = "wp.login"    // one-time sign-on page for an administrator
+	ReqWPPassword = "wp.password" // new password for an administrator
+	ReqSiteDaily  = "site.daily"  // traffic of a website per day, for the last week
 )
+
+// RequestTime is how long the agent may take to answer a request.
+func RequestTime(kind string) time.Duration {
+	switch kind {
+	case ReqWPInfo, ReqWPLogin, ReqWPPassword, ReqSiteDaily: // these start PHP, ask wordpress.org or read a week of logs
+		return time.Minute
+	}
+	return 14 * time.Second
+}
 
 type Request struct {
 	Kind   string          `json:"kind"`
@@ -374,4 +392,65 @@ type DBLogin struct {
 	Domain   string `json:"domain"`
 	User     string `json:"user"`
 	Password string `json:"password"`
+}
+
+// WPFound is a WordPress found in a website's files (ReqWPFind).
+type WPFound struct {
+	Dir     string `json:"dir"` // below the website's folder; "." is the folder itself
+	Version string `json:"version"`
+}
+
+// WPInfo is what a WordPress says about itself (ReqWPInfo). It comes from the website, so it is
+// only as true as the website is.
+type WPInfo struct {
+	Dir       string    `json:"dir"`
+	Version   string    `json:"version"`
+	New       string    `json:"new,omitempty"` // version it can be updated to
+	URL       string    `json:"url"`
+	Title     string    `json:"title"`
+	Prefix    string    `json:"prefix"`
+	DB        string    `json:"db"`
+	Multisite bool      `json:"multisite,omitempty"`
+	Broken    string    `json:"broken,omitempty"` // why it only loads without its plugins and theme
+	Plugins   []WPItem  `json:"plugins"`
+	Themes    []WPItem  `json:"themes"`
+	Admins    []WPAdmin `json:"admins"`
+	Tables    []WPTable `json:"tables"`
+}
+
+type WPItem struct {
+	Name     string `json:"name"` // plugin file or theme folder
+	Title    string `json:"title"`
+	Version  string `json:"version"`
+	New      string `json:"new,omitempty"`
+	NeedsPHP string `json:"needs_php,omitempty"` // the update needs this newer PHP
+	Active   bool   `json:"active,omitempty"`
+	Parent   bool   `json:"parent,omitempty"` // the active theme is built on this one
+}
+
+type WPAdmin struct {
+	ID    int64  `json:"id"`
+	Login string `json:"login"`
+}
+
+type WPTable struct {
+	Name  string `json:"name"` // without the prefix
+	Rows  int64  `json:"rows"` // estimated
+	Bytes int64  `json:"bytes"`
+}
+
+// WPResult is what a wp.change or wp.copy job did, also when it failed.
+type WPResult struct {
+	Info   *WPInfo `json:"info,omitempty"`
+	Backup string  `json:"backup,omitempty"` // file made first
+}
+
+// SiteDay is a website's traffic on one day (server time).
+type SiteDay struct {
+	Date     string `json:"date"` // 2026-12-31
+	Requests int    `json:"requests"`
+	Bytes    int64  `json:"bytes"`
+	IPs      int    `json:"ips"`
+	Visitors int    `json:"visitors"` // different address and browser, without known bots
+	Views    int    `json:"views"`    // pages, without files, API calls and known bots
 }
