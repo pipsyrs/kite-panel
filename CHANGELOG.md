@@ -9,6 +9,15 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.44.1] - 2027-01-01
+
+### Changed
+- A new WordPress website is added in **WP Toolkit → Add WordPress** only; **Add website** no longer offers it. The settings of an existing website keep the choice.
+
+### Fixed
+- **Add WordPress** failed with `HTTP 429` when wordpress.org limited the server's IP address. The panel now downloads from downloads.wordpress.org first and from wordpress.org when that fails, and tries again after a short pause when a server is busy.
+- WordPress is downloaded before anything is created. When the download fails, no empty website stays behind and the domain can be used again right away. The message says what is wrong and when to try again.
+
 ## [0.44.0] - 2026-12-31
 
 ### Added
