@@ -241,6 +241,7 @@ func (s *Server) Handler() http.Handler {
 	p("POST /api/backups", auth.PermBackups, s.runBackup)
 	p("POST /api/backups/{id}/cancel", auth.PermBackups, s.cancelBackup)
 	p("POST /api/backups/restore", auth.PermBackups, s.requireSudo(s.restoreBackup))
+	p("GET /api/backups/login", auth.PermBackups, s.backupLogin)
 	p("POST /api/backups/upload", auth.PermBackups, s.uploadBackup)
 	p("GET /api/plesk", auth.PermBackups, s.listPlesk)
 	p("GET /api/plesk/{file}", auth.PermBackups, s.scanPlesk)

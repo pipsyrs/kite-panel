@@ -43,6 +43,8 @@ type backupEntry struct {
 	Time     int64  `json:"time"`
 	TargetID string `json:"target_id"` // "" when the website/database no longer exists
 	Uploaded bool   `json:"uploaded,omitempty"`
+	// Contents of a website backup that holds more than files.
+	Contents *spec.BackupContents `json:"contents,omitempty"`
 }
 
 func (s *Server) listPanelBackups() []backupEntry {
@@ -102,17 +104,27 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 	type target struct {
 		ID    string `json:"id"`
 		Label string `json:"label"`
-		Login *bool  `json:"login,omitempty"` // databases: the panel holds the password restores need
+		// Databases.
+		Login  *bool  `json:"login,omitempty"` // the panel holds the password restores need
+		Engine string `json:"engine,omitempty"`
+		SiteID string `json:"site_id,omitempty"`
+		// Websites.
+		SSL    bool `json:"ssl,omitempty"`
+		Docker bool `json:"docker,omitempty"`
 	}
 	st, dt := []target{}, []target{}
 	for _, x := range sites {
 		if x.Service == "" {
-			st = append(st, target{ID: x.ID, Label: x.Domain})
+			st = append(st, target{ID: x.ID, Label: x.Domain, SSL: x.SSL, Docker: x.Type == "compose"})
 		}
 	}
 	for _, d := range dbs {
 		if d.Status == "active" {
-			dt = append(dt, target{ID: d.ID, Label: d.Name + " (" + map[string]string{"mysql": "MySQL", "postgresql": "PostgreSQL"}[d.Engine] + ")", Login: &d.HasPassword})
+			t := target{ID: d.ID, Label: d.Name + " (" + map[string]string{"mysql": "MySQL", "postgresql": "PostgreSQL"}[d.Engine] + ")", Login: &d.HasPassword, Engine: d.Engine}
+			if d.SiteID != nil {
+				t.SiteID = *d.SiteID
+			}
+			dt = append(dt, t)
 		}
 	}
 	writeJSON(w, 200, map[string]any{"backups": out, "schedules": scheds, "sites": st, "databases": dt, "agent": agentOK, "root": spec.BackupRoot})
@@ -138,7 +150,8 @@ func (s *Server) backupJobFor(ctx context.Context, kind string, id string) (spec
 }
 
 // startBackup queues one backup (or makes a panel backup directly). It returns the job, if any.
-func (s *Server) startBackup(ctx context.Context, userID *string, kind string, id string, keep int, format string) (*store.Job, error) {
+// include is what a website's backup holds besides the files.
+func (s *Server) startBackup(ctx context.Context, userID *string, kind string, id string, keep int, format string, include *spec.BackupInclude) (*store.Job, error) {
 	if kind == "panel" {
 		_, err := s.panelBackup(ctx, s.panelBackupDir())
 		if err == nil && keep > 0 {
@@ -148,6 +161,9 @@ func (s *Server) startBackup(ctx context.Context, userID *string, kind string, i
 	}
 	if kind == "full" {
 		return s.startFullBackup(ctx, userID, keep)
+	}
+	if kind == "site" && !include.Empty() {
+		return s.startSiteBackup(ctx, userID, id, keep, include)
 	}
 	b, site, label, err := s.backupJobFor(ctx, kind, id)
 	if err != nil {
@@ -169,6 +185,8 @@ func (s *Server) runBackup(w http.ResponseWriter, r *http.Request) {
 		Kind     string `json:"kind"`
 		TargetID string `json:"target_id"`
 		Format   string `json:"format"`
+
+		Include *spec.BackupInclude `json:"include"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -177,7 +195,7 @@ func (s *Server) runBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "invalid backup format")
 		return
 	}
-	job, err := s.startBackup(r.Context(), actorID(r), in.Kind, in.TargetID, 0, in.Format)
+	job, err := s.startBackup(r.Context(), actorID(r), in.Kind, in.TargetID, 0, in.Format, in.Include)
 	if err != nil {
 		var c errConflict
 		if errors.As(err, &c) {
@@ -204,7 +222,7 @@ func (s *Server) cancelBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j, err := s.store.JobByID(r.Context(), id)
-	if err != nil || (j.Action != spec.ActionBackup && j.Action != spec.ActionFullBackup) {
+	if err != nil || (j.Action != spec.ActionBackup && j.Action != spec.ActionFullBackup && j.Action != spec.ActionSiteBackup) {
 		writeErr(w, 404, "backup not found")
 		return
 	}
@@ -223,9 +241,10 @@ func (s *Server) cancelBackup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Kind     string   `json:"kind"`
-		TargetID string   `json:"target_id"`
+		TargetID string   `json:"target_id"` // "" creates the database of a database backup again
+		Name     string   `json:"name"`      // the backup's folder, when that is not the target's own
 		File     string   `json:"file"`
-		Parts    []string `json:"parts"` // full backups only
+		Parts    []string `json:"parts"` // full backups, and website backups with more than files
 		Into     string   `json:"into"`  // websites: "" (whole folder) or docroot
 	}
 	if !readJSON(w, r, &in) {
@@ -255,12 +274,27 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 202, job)
 		return
 	}
+	if in.Kind == "site" && strings.HasSuffix(in.File, spec.SiteBackupExt) {
+		s.restoreSiteBackup(w, r, in.Name, in.File, in.Parts)
+		return
+	}
+	if in.Kind == "site" && in.TargetID == "" {
+		s.restoreMissingSite(w, r, in.Name, in.File)
+		return
+	}
+	if in.Kind == "database" && in.TargetID == "" {
+		s.restoreNewDatabase(w, r, in.Name, in.File)
+		return
+	}
 	b, site, label, err := s.backupJobFor(r.Context(), in.Kind, in.TargetID)
 	if err != nil {
 		writeErr(w, 422, err.Error())
 		return
 	}
 	b.File = in.File
+	if in.Name != b.Name() {
+		b.From = in.Name
+	}
 	if in.Kind == "database" {
 		// Restores run as the database's own login, so a dump reaches no other database.
 		code, err := s.fillDBLogin(r.Context(), &b, in.TargetID)
@@ -490,6 +524,9 @@ func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request) {
 	case in.Keep < 1 || in.Keep > 100:
 		writeErr(w, 422, "keep between 1 and 100 backups")
 		return
+	case !in.Include.Empty() && (in.Kind != "site" || len(in.Include.More) > maxMoreDatabases):
+		writeErr(w, 422, "invalid backup contents")
+		return
 	case in.Format != "" && (in.Kind != "site" || (in.Format != "tar.gz" && in.Format != "zip")):
 		writeErr(w, 422, "invalid backup format")
 		return
@@ -566,7 +603,7 @@ func (s *Server) runDueBackups(ctx context.Context, now time.Time) {
 		if !b.Enabled || now.Sub(due) > 6*time.Hour || (b.LastRun != nil && *b.LastRun >= due.Unix()) || b.CreatedAt > due.Unix() {
 			continue
 		}
-		if _, err := s.startBackup(ctx, nil, b.Kind, b.TargetID, b.Keep, b.Format); err != nil {
+		if _, err := s.startBackup(ctx, nil, b.Kind, b.TargetID, b.Keep, b.Format, b.Include); err != nil {
 			var c errConflict
 			if errors.As(err, &c) {
 				continue // agent offline: retry next minute
@@ -582,18 +619,29 @@ func (s *Server) runDueBackups(ctx context.Context, now time.Time) {
 	}
 }
 
-// backupDone logs failed backups; there is no record to update.
+// backupDone settles what a finished backup or restore leaves to the panel.
 func (s *Server) backupDone(ctx context.Context, j *store.Job, res protocol.JobResult) {
 	if j.Action == spec.ActionFullBackup {
 		_ = os.RemoveAll(s.fullStageDir())
+	}
+	if j.Action == spec.ActionRestore {
+		var p struct {
+			Created string `json:"created"`
+		}
+		if json.Unmarshal([]byte(j.Params), &p) == nil && p.Created != "" {
+			s.dbCreated(ctx, p.Created, res.OK, res.Lost)
+		}
 	}
 	if !res.OK {
 		slog.Warn("backup job failed", "job", j.ID, "action", j.Action)
 		return
 	}
-	if j.Action == spec.ActionFullRestore {
+	if j.Action == spec.ActionRestore || j.Action == spec.ActionSiteRestore {
+		s.siteFilesRestored(ctx, j, res.Data)
+	}
+	if j.Action == spec.ActionFullRestore || j.Action == spec.ActionSiteRestore {
 		if err := s.fullRestoreDone(ctx, res.Data); err != nil {
-			slog.Error("full restore: no report from the agent", "job", j.ID, "too_large", res.DataLost, "err", err)
+			slog.Error("restore: no report from the agent", "job", j.ID, "too_large", res.DataLost, "err", err)
 			s.noteRestoreIncomplete(ctx)
 		}
 	}

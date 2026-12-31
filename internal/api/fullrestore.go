@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/kitepanel/kitepanel/internal/spec"
@@ -21,6 +23,18 @@ type siteBundle struct {
 	WAF       *wafSiteSettings `json:"waf,omitempty"`
 	Schedules []map[string]any `json:"schedules,omitempty"` // backup schedules
 	Access    []string         `json:"access,omitempty"`    // users given access to it
+}
+
+// moveTo makes the rows belong to another website.
+func (b *siteBundle) moveTo(id string) {
+	for _, rows := range [][]map[string]any{b.Crons, b.FTP} {
+		for _, r := range rows {
+			r["site_id"] = id
+		}
+	}
+	for _, r := range b.Schedules {
+		r["target_id"] = id
+	}
 }
 
 // dbBundle is a database's panel data. 0.19.1 stored the row alone.
@@ -99,6 +113,11 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) erro
 		Databases []spec.FullDB   `json:"databases"`
 		Mail      *spec.FullMail  `json:"mail"`
 		Panel     bool            `json:"panel"` // its whole database comes back in a moment
+		// The backup of one website.
+		Domain string `json:"domain"`
+		Cert   bool   `json:"cert"` // the server has its certificate
+		// Databases that got their login of the backup back.
+		Logins []string `json:"logins"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
 		return err // too large to be sent
@@ -107,6 +126,7 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) erro
 		return nil
 	}
 	added, cronChanged := 0, false
+	moved := map[string]string{} // websites deleted and made again since: old id -> new id
 	for _, x := range out.Sites {
 		var b siteBundle
 		dec := json.NewDecoder(bytes.NewReader(x.Record))
@@ -127,7 +147,10 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) erro
 				"note": "Restored from a full backup: check the website type."}
 		}
 		id, _ := row["id"].(string)
-		if row["domain"] != x.Domain || id == "" || row["sys_user"] != x.User || (x.Record != nil && store.SysUserFor(id) != x.User) {
+		// A website made again since has another user, which the restore used.
+		cur, cerr := s.store.SiteByDomain(ctx, x.Domain)
+		again := cerr == nil && cur.ID != id && cur.SysUser == x.User
+		if row["domain"] != x.Domain || id == "" || !again && (row["sys_user"] != x.User || (x.Record != nil && store.SysUserFor(id) != x.User)) {
 			slog.Warn("full restore: website record does not match", "domain", x.Domain)
 			continue
 		}
@@ -135,6 +158,22 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) erro
 			if _, err := s.sealer.Open(env); err != nil {
 				row["app_env"] = "" // sealed with another panel's key
 			}
+		}
+		if again {
+			b.moveTo(cur.ID)
+			moved[id] = cur.ID
+			if s.restoreSiteExtras(ctx, cur, b) {
+				cronChanged = true
+			}
+			continue
+		}
+		var then map[string]any
+		if out.Domain != "" && !out.Cert {
+			// It would not start without its certificate: a new one is asked for once it runs.
+			if fmt.Sprint(row["ssl"]) == "1" {
+				then = map[string]any{"then": siteThen{SSL: true}}
+			}
+			row["ssl"], row["ssl_expires_at"] = false, nil
 		}
 		row["status"] = "pending"
 		err := s.store.ImportRow(ctx, "sites", row)
@@ -156,7 +195,7 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) erro
 				}
 			}
 			s.openEnv(site)
-			if _, err := s.queueJob(ctx, nil, &site.ID, spec.ActionSiteApply, "Set up restored website "+site.Domain, "", siteSpec(site)); err != nil {
+			if _, err := s.queueJobMeta(ctx, nil, &site.ID, spec.ActionSiteApply, "Set up restored website "+site.Domain, "", siteSpec(site), then); err != nil {
 				_ = s.store.SetSiteStatus(ctx, site.ID, "error")
 			}
 			added++
@@ -186,6 +225,9 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) erro
 			continue
 		}
 		if sid, ok := row["site_id"].(string); ok {
+			if to := moved[sid]; to != "" {
+				sid, row["site_id"] = to, to
+			}
 			if _, err := s.store.SiteByID(ctx, sid); err != nil {
 				row["site_id"] = nil
 			}
@@ -195,6 +237,12 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) erro
 				if _, err := s.sealer.Open(v); err != nil {
 					row[k] = ""
 				}
+			}
+		}
+		if slices.Contains(out.Logins, d.Engine+"-"+d.Name) {
+			sealed, _ := row["password_sealed"].(string)
+			if err := s.store.SetDatabaseLogin(ctx, d.Engine, d.Name, d.User, sealed); err != nil {
+				slog.Error("restore: database login", "name", d.Name, "err", err)
 			}
 		}
 		row["status"] = "active" // created and imported by the restore

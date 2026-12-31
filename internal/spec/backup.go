@@ -53,6 +53,10 @@ type BackupJob struct {
 	DBPort     int    `json:"db_port,omitempty"`
 	Keep       int    `json:"keep,omitempty"` // prune to the newest N backups; 0 keeps all
 	File       string `json:"file,omitempty"` // restore only
+	// From is the folder File is in when that is not the target's own (restore only).
+	From string `json:"from,omitempty"`
+	// Create the database, with this login, before it is restored (restore only).
+	Create bool `json:"create,omitempty"`
 	// Format of a website backup: tar.gz (default) or zip.
 	Format string `json:"format,omitempty"`
 	// Into is where a website archive is restored: "" (the whole website folder, as backed
@@ -69,6 +73,21 @@ func (b BackupJob) Name() string {
 		return b.Domain
 	}
 	return b.Engine + "-" + b.DBName
+}
+
+// Folder is where the file of a restore is.
+func (b BackupJob) Folder() string {
+	if b.From != "" {
+		return b.From
+	}
+	return b.Name()
+}
+
+var backupFolderRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,119}$`)
+
+// ValidBackupFolder reports whether name can be a folder of website or database backups.
+func ValidBackupFolder(kind, name string) bool {
+	return backupFolderRe.MatchString(name) && (kind == "site" || kind == "database" && backupNameRe.MatchString(name))
 }
 
 func (b BackupJob) Validate(restore bool) error {
@@ -107,8 +126,14 @@ func (b BackupJob) Validate(restore bool) error {
 	if b.Kind == "database" && restore && (!ValidDBPassword(b.DBPassword) || b.DBPort < 1 || b.DBPort > 65535) {
 		return errors.New("the database's login is needed to restore it")
 	}
-	if !restore && (b.DBPassword != "" || b.DBPort != 0) {
+	if !restore && (b.DBPassword != "" || b.DBPort != 0 || b.From != "" || b.Create) {
 		return errors.New("invalid backup")
+	}
+	if b.From != "" && (!ValidBackupFolder(b.Kind, b.From) || b.Kind == "database" && !strings.HasPrefix(b.From, b.Engine+"-")) {
+		return errors.New("invalid backup folder")
+	}
+	if b.Create && b.Kind != "database" {
+		return errors.New("only a database can be created by a restore")
 	}
 	if restore {
 		if !ValidBackupFile(b.File) {
@@ -132,6 +157,38 @@ const (
 
 // FullParts can be restored independently.
 var FullParts = []string{"sites", "databases", "mail", "configs", "panel"}
+
+// A website backup that holds more than files is a small full backup: one .tar next to the
+// website's other backups, with its databases, settings, certificate and Docker volumes.
+const (
+	ActionSiteBackup  = "backup.site"
+	ActionSiteRestore = "backup.site_restore"
+	SiteBackupExt     = ".tar"
+)
+
+// SiteParts of a website backup can be restored independently.
+var SiteParts = []string{"sites", "databases"}
+
+// BackupInclude is what goes into a website backup besides the files.
+type BackupInclude struct {
+	Databases bool     `json:"databases"`      // the website's own
+	More      []string `json:"more,omitempty"` // ids of databases that belong to no website
+	Settings  bool     `json:"settings"`       // cron jobs, logins, WAF
+	SSL       bool     `json:"ssl"`
+	Volumes   bool     `json:"volumes"` // Docker Compose websites
+}
+
+func (i *BackupInclude) Empty() bool {
+	return i == nil || !i.Databases && len(i.More) == 0 && !i.Settings && !i.SSL && !i.Volumes
+}
+
+// BackupContents is what a website backup of this kind holds, for the list of backups.
+type BackupContents struct {
+	Databases []string `json:"databases"`
+	Settings  bool     `json:"settings"`
+	SSL       bool     `json:"ssl"`
+	Volumes   bool     `json:"volumes"`
+}
 
 type FullSite struct {
 	Domain string          `json:"domain"`
@@ -165,6 +222,36 @@ type FullBackupJob struct {
 	Parts []string `json:"parts,omitempty"`
 	// Remote: copy the new backup to off-site storage too.
 	Remote *RemoteStore `json:"remote,omitempty"`
+
+	// Domain makes this the backup of one website (ActionSiteBackup, ActionSiteRestore). A
+	// restore gets the website and the databases the panel has now in Sites and Databases.
+	Domain   string   `json:"domain,omitempty"`
+	Settings bool     `json:"settings,omitempty"` // its home folder and logins
+	Cert     bool     `json:"cert,omitempty"`
+	Volumes  bool     `json:"volumes,omitempty"`
+	Apps     []string `json:"apps,omitempty"` // software it needs: "nginx", "php@8.4"
+}
+
+// Kind and Name are the folder under BackupRoot, Ext how the file ends.
+func (j *FullBackupJob) Kind() string {
+	if j.Domain != "" {
+		return "site"
+	}
+	return "full"
+}
+
+func (j *FullBackupJob) Name() string {
+	if j.Domain != "" {
+		return j.Domain
+	}
+	return FullBackupName
+}
+
+func (j *FullBackupJob) Ext() string {
+	if j.Domain != "" {
+		return SiteBackupExt
+	}
+	return ".tar.gz"
 }
 
 var panelFileRe = regexp.MustCompile(`^/[A-Za-z0-9._/-]+/panel_[0-9]{8}-[0-9]{6}\.tar\.gz$`)
@@ -198,17 +285,24 @@ func (j *FullBackupJob) Validate(restore bool) error {
 			return err
 		}
 	}
+	parts := FullParts
+	if j.Domain != "" {
+		parts = SiteParts
+		if !ValidDomain(j.Domain) || len(j.Sites) > 1 || (len(j.Sites) == 0 && !restore) || (len(j.Sites) == 1 && j.Sites[0].Domain != j.Domain) || j.PanelFile != "" || j.Mail != nil {
+			return errors.New("invalid website backup")
+		}
+	}
 	if !restore {
 		return nil
 	}
-	if !ValidBackupFile(j.File) || !strings.HasPrefix(j.File, FullBackupName+"_") || !(strings.HasSuffix(j.File, ".tar.gz") || strings.HasSuffix(j.File, ".tar")) {
+	if !ValidBackupFile(j.File) || !strings.HasPrefix(j.File, j.Name()+"_") || !(strings.HasSuffix(j.File, j.Ext()) || strings.HasSuffix(j.File, ".tar")) {
 		return errors.New("invalid backup file")
 	}
 	if len(j.Parts) == 0 {
 		return errors.New("choose what to restore")
 	}
 	for _, p := range j.Parts {
-		if !slices.Contains(FullParts, p) {
+		if !slices.Contains(parts, p) {
 			return errors.New("unknown part " + p)
 		}
 	}

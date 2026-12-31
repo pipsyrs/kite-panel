@@ -218,8 +218,8 @@ func (s *Server) importPleskDomain(r *http.Request, sv *store.Server, file strin
 			to := spec.Database{Engine: db.Engine, Name: uniqueIdent(db.Name, taken), Password: randomPassword()}
 			taken[to.Name] = true
 			to.User = to.Name
-			if !taken[identFrom(db.User)] && db.User != "" && identFrom(db.User) != "" {
-				to.User = identFrom(db.User)
+			if !taken[spec.DBIdent(db.User)] && db.User != "" && spec.DBIdent(db.User) != "" {
+				to.User = spec.DBIdent(db.User)
 				taken[to.User] = true
 			}
 			rec := &store.Database{Engine: to.Engine, Name: to.Name, Username: to.User, SiteID: &x.ID}
@@ -244,33 +244,9 @@ func (s *Server) importPleskDomain(r *http.Request, sv *store.Server, file strin
 	return res, nil
 }
 
-// identFrom turns a Plesk name into a database identifier ("" when nothing is left).
-func identFrom(name string) string {
-	var b strings.Builder
-	for _, c := range strings.ToLower(name) {
-		switch {
-		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '_':
-			b.WriteRune(c)
-		case c == '-' || c == '.' || c == '$':
-			b.WriteByte('_')
-		}
-	}
-	n := strings.Trim(b.String(), "_")
-	if n == "" {
-		return ""
-	}
-	if n[0] < 'a' || n[0] > 'z' {
-		n = "db_" + n
-	}
-	if len(n) < 2 {
-		n += "_db"
-	}
-	return strings.TrimRight(n[:min(len(n), 32)], "_")
-}
-
-// uniqueIdent is identFrom(name), numbered when it is taken.
+// uniqueIdent is spec.DBIdent(name), numbered when it is taken.
 func uniqueIdent(name string, taken map[string]bool) string {
-	base := cmp.Or(identFrom(name), "imported")
+	base := cmp.Or(spec.DBIdent(name), "imported")
 	if !taken[base] {
 		return base
 	}

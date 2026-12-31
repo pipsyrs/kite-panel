@@ -1,13 +1,8 @@
 package agent
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/base64"
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,16 +14,14 @@ import (
 	"github.com/kitepanel/kitepanel/internal/spec"
 )
 
-// Uploads arrive in chunks into BackupRoot/.upload/<id>.part (root only). When the last
-// chunk is in, the content (not the name) decides the type, and the file is moved to
-// BackupRoot/<kind>/<name>/<name>_<time>-up.<ext>, where it is listed and restored like
-// any backup.
+// Uploads arrive in chunks into BackupRoot/.upload/<id>.part (root only). When the last chunk
+// is in, the content decides what kind of backup it is (identify.go), and the file is moved to
+// BackupRoot/<kind>/<name>/<name>_<time>-up.<ext>, where it is listed and restored like any backup.
 
 type uploadReq struct {
-	Kind   string `json:"kind"`   // site | database | full
-	Name   string `json:"name"`   // backup folder: domain, <engine>-<db> or "server"
-	Engine string `json:"engine"` // database only
-	ID     string `json:"id"`     // random, chosen by the browser
+	Kind   string `json:"kind"` // "" for any backup, or plesk
+	Name   string `json:"name"` // the file's own name: a hint for what it is a backup of
+	ID     string `json:"id"`   // random, chosen by the browser
 	Offset int64  `json:"offset"`
 	Size   int64  `json:"size"` // whole file, checked against free space at the start
 	Done   bool   `json:"done"`
@@ -44,26 +37,7 @@ func (q uploadReq) validate() error {
 	if !uploadIDRe.MatchString(q.ID) || q.Offset < 0 || q.Size < 0 {
 		return userErr("invalid upload")
 	}
-	switch q.Kind {
-	case "site":
-		if !spec.ValidDomain(q.Name) {
-			return userErr("invalid website")
-		}
-	case "database":
-		name, ok := strings.CutPrefix(q.Name, q.Engine+"-")
-		d := spec.Database{Engine: q.Engine, Name: name, User: "upload"}
-		if !ok || d.Validate(false) != nil {
-			return userErr("invalid database")
-		}
-	case "full":
-		if q.Name != spec.FullBackupName {
-			return userErr("invalid upload")
-		}
-	case spec.PleskBackupName:
-		if q.Name != spec.PleskBackupName {
-			return userErr("invalid upload")
-		}
-	default:
+	if q.Kind != "" && q.Kind != spec.PleskBackupName {
 		return userErr("invalid backup kind")
 	}
 	return nil
@@ -115,17 +89,17 @@ func (r *RPC) backupUpload(_ context.Context, req protocol.Request) (any, error)
 	if !q.Done {
 		return map[string]any{"ok": true}, nil
 	}
-	ext, err := detectBackup(part, q.Kind, q.Engine)
+	found, err := identifyBackup(part, q.Name, q.Kind == spec.PleskBackupName)
 	if err != nil {
 		_ = os.Remove(part)
 		return nil, err
 	}
-	dest := filepath.Join(base, q.Kind, q.Name)
+	dest := filepath.Join(base, found.kind, found.name)
 	if err := os.MkdirAll(dest, 0o700); err != nil {
 		return nil, err
 	}
 	for t := time.Now(); ; t = t.Add(time.Second) {
-		name := q.Name + "_" + t.Format("20060102-150405") + "-up" + ext
+		name := found.name + "_" + t.Format("20060102-150405") + "-up" + found.ext
 		p := filepath.Join(dest, name)
 		if _, err := os.Lstat(p); err == nil {
 			continue
@@ -133,77 +107,8 @@ func (r *RPC) backupUpload(_ context.Context, req protocol.Request) (any, error)
 		if err := os.Rename(part, p); err != nil {
 			return nil, err
 		}
-		return map[string]any{"ok": true, "file": name}, nil
+		return map[string]any{"ok": true, "file": name, "kind": found.kind}, nil
 	}
-}
-
-// detectBackup reads the file's first bytes and returns the extension it is stored with.
-func detectBackup(p, kind, engine string) (string, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	head := make([]byte, 512)
-	n, _ := io.ReadFull(f, head)
-	head = head[:n]
-	isGzip := bytes.HasPrefix(head, []byte{0x1f, 0x8b})
-	switch kind {
-	case "site":
-		switch {
-		case bytes.HasPrefix(head, []byte("PK\x03\x04")) || bytes.HasPrefix(head, []byte("PK\x05\x06")):
-			return ".zip", nil
-		case isGzip && gzipTar(p):
-			return ".tar.gz", nil
-		}
-		return "", userErr("a website backup must be a .tar.gz or .zip archive")
-	case "database":
-		switch {
-		case engine == "postgresql" && bytes.HasPrefix(head, []byte("PGDMP")):
-			return ".dump", nil
-		case isGzip:
-			return ".sql.gz", nil
-		case n > 0 && !bytes.Contains(head, []byte{0}):
-			return ".sql", nil
-		}
-		return "", userErr("a database backup must be a .sql, .sql.gz or PostgreSQL .dump file")
-	case "full":
-		r, c, err := openFull(p)
-		if err == nil {
-			defer c.Close()
-			if h, err := tar.NewReader(r).Next(); err == nil && strings.TrimPrefix(h.Name, "./") == "manifest.json" {
-				if isGzip {
-					return ".tar.gz", nil
-				}
-				return ".tar", nil
-			}
-		}
-		return "", userErr("this is not a KitePanel full server backup (server_*.tar.gz)")
-	case spec.PleskBackupName:
-		if isPleskBackup(p) {
-			if isGzip {
-				return ".tar.gz", nil
-			}
-			return ".tar", nil
-		}
-		return "", userErr("this is not a Plesk backup: download it from Plesk as one .tar file, without a password")
-	}
-	return "", userErr("invalid backup kind")
-}
-
-// gzipTar reports whether a gzip file holds a tar archive.
-func gzipTar(p string) bool {
-	f, err := os.Open(p)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return false
-	}
-	_, err = tar.NewReader(gz).Next()
-	return err == nil || errors.Is(err, io.EOF)
 }
 
 // cleanUploads removes unfinished uploads older than uploadStale.

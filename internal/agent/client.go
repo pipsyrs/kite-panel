@@ -363,7 +363,7 @@ func (a *Agent) runJob(ctx context.Context, id string, job protocol.Job, send fu
 		recoverDpkg(ctx, log)
 	}
 	res := protocol.JobResult{OK: err == nil, Data: data, Stopped: stopped}
-	if err == nil && (job.Action == spec.ActionFullBackup || job.Action == spec.ActionFullRestore) {
+	if err == nil && (job.Action == spec.ActionFullBackup || job.Action == spec.ActionFullRestore || job.Action == spec.ActionSiteBackup || job.Action == spec.ActionSiteRestore) {
 		res.Error = partsMissed(data)
 	}
 	if err != nil {
@@ -380,7 +380,7 @@ func (a *Agent) runJob(ctx context.Context, id string, job protocol.Job, send fu
 	if strings.HasPrefix(job.Action, "app.") {
 		resetAvailability()
 	}
-	if !strings.HasPrefix(job.Action, "app.") && job.Action != spec.ActionService && job.Action != spec.ActionRepair && job.Action != spec.ActionClean && job.Action != spec.ActionFullRestore {
+	if !strings.HasPrefix(job.Action, "app.") && job.Action != spec.ActionService && job.Action != spec.ActionRepair && job.Action != spec.ActionClean && job.Action != spec.ActionFullRestore && job.Action != spec.ActionSiteRestore {
 		return
 	}
 	send(protocol.TypeApps, "", DetectApps(ctx))

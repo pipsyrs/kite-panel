@@ -266,13 +266,18 @@ func (e *Executor) Restore(ctx context.Context, b spec.BackupJob) error {
 	if err := b.Validate(true); err != nil {
 		return err
 	}
-	if !strings.HasPrefix(b.File, b.Name()+"_") {
+	if !strings.HasPrefix(b.File, b.Folder()+"_") {
 		return errors.New("this backup belongs to another target")
 	}
-	path := filepath.Join(e.backupBase(), b.Kind, b.Name(), b.File)
+	path := filepath.Join(e.backupBase(), b.Kind, b.Folder(), b.File)
 	fi, err := os.Lstat(path)
 	if err != nil || !fi.Mode().IsRegular() {
 		return errors.New("backup file not found")
+	}
+	if b.Create {
+		e.startSteps(1)
+		e.beginStep(stepTarget(b))
+		return e.restoreNewDatabase(ctx, b, path)
 	}
 	e.startSteps(2)
 	e.beginStep("Saving the current contents first")
@@ -422,7 +427,7 @@ func (e *Executor) restoreDatabase(ctx context.Context, b spec.BackupJob, path s
 		return err
 	}
 	// Safety copy of the current contents first, as for websites.
-	raw, err := e.Backup(ctx, spec.BackupJob{Kind: "database", Engine: b.Engine, DBName: b.DBName, DBUser: b.DBUser})
+	prev, err := e.safetyCopy(ctx, b)
 	if err != nil {
 		return fmt.Errorf("could not back up the current contents first: %w", err)
 	}
@@ -432,13 +437,45 @@ func (e *Executor) restoreDatabase(ctx context.Context, b spec.BackupJob, path s
 	if spec.UploadedBackup(path) {
 		return load(ctx, dump, path) // may hold only some tables: the others stay
 	}
+	return e.replaceDatabase(ctx, b, dump, path, prev, load)
+}
+
+// safetyCopy backs up what a database holds now and returns the file.
+func (e *Executor) safetyCopy(ctx context.Context, b spec.BackupJob) (string, error) {
+	raw, err := e.Backup(ctx, spec.BackupJob{Kind: "database", Engine: b.Engine, DBName: b.DBName, DBUser: b.DBUser})
+	if err != nil {
+		return "", err
+	}
 	var made struct {
 		File string `json:"file"`
 	}
 	if err := json.Unmarshal(raw, &made); err != nil {
+		return "", err
+	}
+	return filepath.Join(e.backupBase(), "database", b.Name(), made.File), nil
+}
+
+// restoreNewDatabase creates a database with its login and loads the backup into it. Both are
+// removed again when that fails, so it can simply be tried once more.
+func (e *Executor) restoreNewDatabase(ctx context.Context, b spec.BackupJob, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
 		return err
 	}
-	return e.replaceDatabase(ctx, b, dump, path, filepath.Join(filepath.Dir(path), made.File), load)
+	defer f.Close()
+	d := spec.Database{Engine: b.Engine, Name: b.DBName, User: b.DBUser, Password: b.DBPassword}
+	if err := e.Database(ctx, spec.ActionDBCreate, d); err != nil {
+		return err
+	}
+	if err := e.importOwned(ctx, loginOf(b), e.stepFile(f), path); err != nil {
+		cctx, cancel := cleanupContext(ctx)
+		defer cancel()
+		if derr := e.Database(cctx, spec.ActionDBDelete, d); derr != nil {
+			e.Log("the new database could not be removed: " + derr.Error())
+		}
+		return err
+	}
+	return nil
 }
 
 // loadFunc imports a dump into a database.
@@ -559,6 +596,8 @@ type BackupFile struct {
 	Path string `json:"path"` // as seen by the file manager
 	Size int64  `json:"size"`
 	Time int64  `json:"time"`
+	// Contents of a website backup that holds more than files.
+	Contents *spec.BackupContents `json:"contents,omitempty"`
 }
 
 func backupList(dry bool) []BackupFile {
@@ -576,8 +615,12 @@ func backupList(dry bool) []BackupFile {
 				if err != nil {
 					continue
 				}
-				out = append(out, BackupFile{Kind: kind, Name: n.Name(), File: f, Size: fi.Size(), Time: fi.ModTime().Unix(),
-					Path: spec.BackupRoot + "/" + kind + "/" + n.Name() + "/" + f})
+				b := BackupFile{Kind: kind, Name: n.Name(), File: f, Size: fi.Size(), Time: fi.ModTime().Unix(),
+					Path: spec.BackupRoot + "/" + kind + "/" + n.Name() + "/" + f}
+				if kind == "site" && strings.HasSuffix(f, spec.SiteBackupExt) {
+					b.Contents = siteContents(filepath.Join(dir, f), fi)
+				}
+				out = append(out, b)
 			}
 		}
 	}

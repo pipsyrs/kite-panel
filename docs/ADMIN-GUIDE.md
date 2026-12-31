@@ -79,13 +79,12 @@ Log in with SSH and run `sudo kitepanel` for a menu.
 
 ## Backups
 
-**Backups** makes four kinds, by hand or on a schedule, in `/www/backup` (readable by root only):
+**Backups** makes three kinds, by hand or on a schedule, in `/www/backup` (readable by root only):
 
 | Kind | Contents |
 |---|---|
 | Full server | everything below, plus mail, configs, certificates and the list of installed software |
-| Website | the website's folder |
-| Database | a consistent dump, made while the database stays online |
+| Website | the website's folder and what you tick: databases (a consistent dump with their login), settings, SSL certificate, Docker volumes |
 | Panel data | users, settings, websites and the encryption key |
 
 A backup on the same server does not help when that server is lost. Set up **Off-site storage** (S3-compatible or
@@ -93,11 +92,17 @@ SFTP) with a passphrase, and **keep the passphrase somewhere else**: without it 
 
 Try a restore from time to time, for example of one website into a copy.
 
-Panel and full server backups hold the encryption key and private keys. Treat them like a password.
+A deleted database is restored with the login it had: from the backup, from the panel (kept, encrypted, for a year after
+the database was deleted) or from the `wp-config.php` or `.env` of the website that uses it. If none has it, the database
+gets a new login, shown under **Databases**. A deleted website without its certificate asks for a new one by itself, which
+needs its domain to point to this server.
+
+Panel and full server backups hold the encryption key and private keys, website backups can hold a certificate's key and
+password hashes. Treat them like a password.
 
 ## Move to a new server
 
-1. On the old server: **Backups → Back up now → Full server**.
+1. On the old server: **Backups → Back up now → Full**.
 2. Install KitePanel on the new server, the same or a newer version.
 3. Copy the file over; this is faster than an upload in the browser:
 

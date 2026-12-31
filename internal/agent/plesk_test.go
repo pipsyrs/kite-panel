@@ -89,7 +89,7 @@ func TestPleskScanAndExtract(t *testing.T) {
 	if err := os.WriteFile(p, outer, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !isPleskBackup(p) {
+	if !isPleskBackup(p, 0) {
 		t.Fatal("not detected")
 	}
 	gzp := filepath.Join(dir, "plesk_20250101-000001-up.tar.gz")

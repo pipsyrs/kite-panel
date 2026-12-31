@@ -549,7 +549,7 @@ func (e *Executor) issueCert(ctx context.Context, s spec.Site, p SitePaths) erro
 	}
 	args := append([]string{"certonly"}, auth...)
 	args = append(args, "--cert-name", s.Domain, "--non-interactive", "--agree-tos",
-		"--keep-until-expiring", "--expand", "--deploy-hook", "systemctl reload nginx")
+		"--keep-until-expiring", "--expand", "--deploy-hook", certHook)
 	if s.Email != "" {
 		args = append(args, "-m", s.Email)
 	} else {

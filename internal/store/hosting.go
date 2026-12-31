@@ -108,6 +108,10 @@ func (s *Store) SiteByID(ctx context.Context, id string) (*Site, error) {
 	return scanSite(s.DB.QueryRowContext(ctx, `SELECT `+siteCols+` FROM sites WHERE id=?`, id))
 }
 
+func (s *Store) SiteByDomain(ctx context.Context, domain string) (*Site, error) {
+	return scanSite(s.DB.QueryRowContext(ctx, `SELECT `+siteCols+` FROM sites WHERE domain=?`, domain))
+}
+
 // PortTaken returns the domain of another website whose app or web server uses a port.
 func (s *Store) PortTaken(ctx context.Context, port int, exceptID string) (string, error) {
 	var d string
@@ -367,6 +371,39 @@ func (s *Store) DatabasePassword(ctx context.Context, id string) (string, error)
 	var sealed string
 	err := s.DB.QueryRowContext(ctx, `SELECT password_sealed FROM databases WHERE id=?`, id).Scan(&sealed)
 	return sealed, notFound(err)
+}
+
+// DroppedDatabase is the login a deleted database had.
+type DroppedDatabase struct {
+	Username       string
+	PasswordSealed string
+	Domain         string // of its website, "" for none
+}
+
+// KeepDatabaseLogin remembers the login of a database about to be deleted, for a year.
+func (s *Store) KeepDatabaseLogin(ctx context.Context, id string) error {
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM dropped_databases WHERE dropped_at < ?`, now()-365*86400); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO dropped_databases(engine, name, username, password_sealed, domain, dropped_at)
+		SELECT d.engine, d.name, d.username, d.password_sealed, COALESCE(s.domain,''), ? FROM databases d LEFT JOIN sites s ON s.id=d.site_id WHERE d.id=?`, now(), id)
+	return err
+}
+
+func (s *Store) DroppedDatabaseLogin(ctx context.Context, engine, name string) (*DroppedDatabase, error) {
+	d := &DroppedDatabase{}
+	err := s.DB.QueryRowContext(ctx, `SELECT username, password_sealed, domain FROM dropped_databases WHERE engine=? AND name=?`, engine, name).
+		Scan(&d.Username, &d.PasswordSealed, &d.Domain)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return d, nil
+}
+
+// SetDatabaseLogin records the login a restore gave a database; sealed is "" when unknown.
+func (s *Store) SetDatabaseLogin(ctx context.Context, engine, name, username, sealed string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE databases SET username=?, password_sealed=?, password_pending='' WHERE engine=? AND name=?`, username, sealed, engine, name)
+	return err
 }
 
 func (s *Store) DeleteDatabase(ctx context.Context, id string) error {

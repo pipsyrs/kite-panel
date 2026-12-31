@@ -9,7 +9,7 @@ import (
 )
 
 // sealedTables hold values encrypted with the panel's key, in any text column or inside JSON.
-var sealedTables = []string{"users", "sites", "databases", "notify_channels", "settings"}
+var sealedTables = []string{"users", "sites", "databases", "dropped_databases", "notify_channels", "settings"}
 
 // Reseal replaces every encrypted value: fn returns the new form, or false when the text is
 // not one of them. extra settings are written in the same transaction.

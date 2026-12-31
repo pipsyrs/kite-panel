@@ -201,6 +201,7 @@ const (
 	ReqDeployKey       = "site.deploy_key"
 	ReqOffsiteList     = "offsite.list"
 	ReqBackupUpload    = "backup.upload" // one chunk of an uploaded backup
+	ReqDBLogins        = "backup.logins" // logins websites' own configs have for one database
 
 	ReqWAFIngest = "waf.ingest" // new lines of a website's WAF or access log, for the panel's history
 	ReqWAFBans   = "waf.bans"   // current automatic bans
@@ -366,4 +367,11 @@ type SoftIssue struct {
 	Kind  string `json:"kind"` // debug | writable | exposed | phpinfo | adminer
 	Level string `json:"level"`
 	Path  string `json:"path"`
+}
+
+// DBLogin is the login a website's own configuration has for a database (ReqDBLogins).
+type DBLogin struct {
+	Domain   string `json:"domain"`
+	User     string `json:"user"`
+	Password string `json:"password"`
 }

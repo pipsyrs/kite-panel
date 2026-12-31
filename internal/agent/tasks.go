@@ -112,12 +112,15 @@ func (e *Executor) Do(ctx context.Context, job protocol.Job) (json.RawMessage, e
 			return nil, err
 		}
 		return nil, e.FTPAccountJob(ctx, j)
-	case spec.ActionFullBackup, spec.ActionFullRestore:
+	case spec.ActionFullBackup, spec.ActionFullRestore, spec.ActionSiteBackup, spec.ActionSiteRestore:
 		var j spec.FullBackupJob
 		if err := decode(&j); err != nil {
 			return nil, err
 		}
-		if job.Action == spec.ActionFullRestore {
+		if one := job.Action == spec.ActionSiteBackup || job.Action == spec.ActionSiteRestore; one != (j.Domain != "") {
+			return nil, errors.New("invalid backup")
+		}
+		if job.Action == spec.ActionFullRestore || job.Action == spec.ActionSiteRestore {
 			return e.FullRestore(ctx, j)
 		}
 		return e.FullBackup(ctx, j)
@@ -160,7 +163,10 @@ func (e *Executor) Do(ctx context.Context, job protocol.Job) (json.RawMessage, e
 			return nil, err
 		}
 		if job.Action == spec.ActionRestore {
-			return nil, e.Restore(ctx, b)
+			if err := e.Restore(ctx, b); err != nil {
+				return nil, err
+			}
+			return servedFolder(b), nil
 		}
 		return e.Backup(ctx, b)
 	case spec.ActionDBCreate, spec.ActionDBDelete, spec.ActionDBPassword:

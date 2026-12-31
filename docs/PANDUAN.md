@@ -88,12 +88,15 @@ Di aplikasi email: IMAP port 993 dan SMTP port 465, keduanya SSL/TLS. Username-n
 
 ## Backup
 
-- **Backup sekarang** untuk satu website, satu database, panel, atau seluruh server.
+- **Backup sekarang** punya tiga pilihan: **Penuh** (seluruh server), **Website**, dan **Data panel**. Untuk website, centang
+  yang ikut dibackup: database, pengaturan (cron, login, WAF), sertifikat SSL, dan volume Docker. Semuanya jadi satu file.
 - **Tambah jadwal** mengulanginya harian atau mingguan dan menyimpan yang terbaru.
 - **Penyimpanan off-site** mengirim salinan ke penyimpanan S3 atau server lain. Buat passphrase dan simpan di tempat
   aman: tanpa itu salinannya tidak bisa dibuka.
-- **Pulihkan** mengganti file atau database yang ada sekarang dengan isi backup.
-- **Unggah** menerima backup dari hosting lain, file `.sql`, atau backup Plesk (**Impor dari Plesk**).
+- **Pulihkan** mengganti file atau database yang ada sekarang dengan isi backup. Website atau database yang sudah dihapus
+  dibuat lagi dengan login lamanya, jadi langsung jalan tanpa pengaturan manual.
+- **Unggah backup** hanya meminta filenya: backup KitePanel atau Plesk, file website dari hosting lain (`.tar.gz`, `.zip`), atau
+  dump database (`.sql`, `.sql.gz`, `.dump`). Panel mengenali isinya sendiri; lalu pilih **Pulihkan** di daftar.
 
 Backup yang belum pernah dipulihkan belum tentu berfungsi. Coba sekali pada salinan website.
 

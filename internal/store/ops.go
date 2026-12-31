@@ -3,7 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
+
+	"github.com/kitepanel/kitepanel/internal/spec"
 )
 
 // FTP / SFTP accounts
@@ -104,12 +107,14 @@ type BackupSchedule struct {
 	Weekday   int    `json:"weekday"` // 0 = Sunday
 	Keep      int    `json:"keep"`
 	Format    string `json:"format"` // websites: "" (tar.gz) or zip
-	Enabled   bool   `json:"enabled"`
-	LastRun   *int64 `json:"last_run"`
-	CreatedAt int64  `json:"created_at"`
+	// Include: what a website's backup holds besides the files; nil for the files alone.
+	Include   *spec.BackupInclude `json:"include"`
+	Enabled   bool                `json:"enabled"`
+	LastRun   *int64              `json:"last_run"`
+	CreatedAt int64               `json:"created_at"`
 }
 
-const schedCols = `id, kind, target_id, frequency, hour, weekday, keep, format, enabled, last_run, created_at`
+const schedCols = `id, kind, target_id, frequency, hour, weekday, keep, format, include, enabled, last_run, created_at`
 
 func (s *Store) ListBackupSchedules(ctx context.Context) ([]*BackupSchedule, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+schedCols+` FROM backup_schedules ORDER BY kind, target_id`)
@@ -121,8 +126,14 @@ func (s *Store) ListBackupSchedules(ctx context.Context) ([]*BackupSchedule, err
 	for rows.Next() {
 		b := &BackupSchedule{}
 		var last sql.NullInt64
-		if err := rows.Scan(&b.ID, &b.Kind, &b.TargetID, &b.Frequency, &b.Hour, &b.Weekday, &b.Keep, &b.Format, &b.Enabled, &last, &b.CreatedAt); err != nil {
+		var include string
+		if err := rows.Scan(&b.ID, &b.Kind, &b.TargetID, &b.Frequency, &b.Hour, &b.Weekday, &b.Keep, &b.Format, &include, &b.Enabled, &last, &b.CreatedAt); err != nil {
 			return nil, err
+		}
+		if include != "" {
+			if err := json.Unmarshal([]byte(include), &b.Include); err != nil {
+				return nil, err
+			}
 		}
 		if last.Valid {
 			b.LastRun = &last.Int64
@@ -134,10 +145,18 @@ func (s *Store) ListBackupSchedules(ctx context.Context) ([]*BackupSchedule, err
 
 // SaveBackupSchedule creates or replaces the schedule of one target.
 func (s *Store) SaveBackupSchedule(ctx context.Context, b *BackupSchedule) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO backup_schedules(id, kind, target_id, frequency, hour, weekday, keep, format, enabled, created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind, target_id) DO UPDATE SET frequency=excluded.frequency, hour=excluded.hour,
-		weekday=excluded.weekday, keep=excluded.keep, format=excluded.format, enabled=excluded.enabled`,
-		NewID(), b.Kind, b.TargetID, b.Frequency, b.Hour, b.Weekday, b.Keep, b.Format, b.Enabled, now())
+	include := ""
+	if !b.Include.Empty() {
+		raw, err := json.Marshal(b.Include)
+		if err != nil {
+			return err
+		}
+		include = string(raw)
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO backup_schedules(id, kind, target_id, frequency, hour, weekday, keep, format, include, enabled, created_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind, target_id) DO UPDATE SET frequency=excluded.frequency, hour=excluded.hour,
+		weekday=excluded.weekday, keep=excluded.keep, format=excluded.format, include=excluded.include, enabled=excluded.enabled`,
+		NewID(), b.Kind, b.TargetID, b.Frequency, b.Hour, b.Weekday, b.Keep, b.Format, include, b.Enabled, now())
 	return err
 }
 
