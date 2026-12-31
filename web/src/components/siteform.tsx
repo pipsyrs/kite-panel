@@ -192,7 +192,7 @@ export const runtimeInfo: Record<'node' | 'python' | 'go', { app: string; name: 
 }
 
 const siteTypes: { value: SiteType; label: string; hint: string; icon: typeof Globe }[] = [
-  { value: 'php', label: 'PHP', hint: 'WordPress, Laravel…', icon: FileCode2 },
+  { value: 'php', label: 'PHP', hint: 'Laravel, Symfony…', icon: FileCode2 },
   { value: 'static', label: 'Static', hint: 'HTML, SPA build', icon: Globe },
   { value: 'node', label: 'Node.js', hint: 'Express, Next.js…', icon: Code2 },
   { value: 'python', label: 'Python', hint: 'Django, FastAPI…', icon: Code2 },
@@ -309,7 +309,8 @@ export function SiteFields({
                 <Select id="site-preset" value={value.preset} onChange={(e) => set('preset', e.target.value as Site['preset'])}>
                   <option value="default">{tr('Generic PHP')}</option>
                   <option value="laravel">{tr('Laravel / Symfony')}</option>
-                  <option value="wordpress">{tr('WordPress')}</option>
+                  {/* New WordPress websites are added in WP Toolkit; one that exists keeps its rewrite rules. */}
+                  {!isNew && <option value="wordpress">{tr('WordPress')}</option>}
                 </Select>
               </Field>
             )}
