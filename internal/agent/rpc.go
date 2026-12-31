@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/kitepanel/kitepanel/internal/protocol"
 	"github.com/kitepanel/kitepanel/internal/spec"
@@ -79,6 +78,11 @@ func NewRPC(dryRun bool) *RPC {
 	r.handlers[protocol.ReqOffsiteList] = r.offsiteList
 	r.handlers[protocol.ReqBackupUpload] = r.backupUpload
 	r.handlers[protocol.ReqDBLogins] = r.dbLogins
+	r.handlers[protocol.ReqWPFind] = r.wpFind
+	r.handlers[protocol.ReqWPInfo] = r.wpInfo
+	r.handlers[protocol.ReqWPLogin] = r.wpLogin
+	r.handlers[protocol.ReqWPPassword] = r.wpPassword
+	r.handlers[protocol.ReqSiteDaily] = r.siteDaily
 	r.handlers[protocol.ReqWAFIngest] = r.wafIngest
 	r.handlers[protocol.ReqWAFBans] = r.wafBansList
 	r.handlers[protocol.ReqWAFUnban] = r.wafUnban
@@ -110,7 +114,7 @@ func (r *RPC) Answer(ctx context.Context, req protocol.Request) protocol.Respons
 	if h == nil {
 		return protocol.Response{Error: protocol.UnknownRequest}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 14*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, protocol.RequestTime(req.Kind))
 	defer cancel()
 	out, err := h(ctx, req)
 	if err != nil {

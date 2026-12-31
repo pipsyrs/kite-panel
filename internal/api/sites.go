@@ -799,6 +799,14 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		s.noteBackupIncomplete(ctx, backupLabel(j), res.Error)
 	}
 	switch j.Action {
+	case spec.ActionSiteInstall, spec.ActionSiteClone, spec.ActionPleskImport, spec.ActionRestore, spec.ActionSiteRestore:
+		if siteID != "" {
+			_ = s.store.ForgetWPSite(ctx, siteID) // its WordPress may be another one now
+		}
+	}
+	switch j.Action {
+	case spec.ActionWPChange, spec.ActionWPCopy:
+		s.wpDone(ctx, siteID, res)
 	case catalog.ActionRemove:
 		if res.OK {
 			s.appPurged(ctx, j, res)

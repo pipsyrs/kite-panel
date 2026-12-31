@@ -55,6 +55,18 @@ func (e *Executor) Do(ctx context.Context, job protocol.Job) (json.RawMessage, e
 			return nil, err
 		}
 		return e.SiteClone(ctx, c)
+	case spec.ActionWPChange:
+		var c spec.WPChange
+		if err := decode(&c); err != nil {
+			return nil, err
+		}
+		return e.WPChange(ctx, c)
+	case spec.ActionWPCopy:
+		var c spec.WPCopy
+		if err := decode(&c); err != nil {
+			return nil, err
+		}
+		return e.WPCopy(ctx, c)
 	case spec.ActionPleskImport:
 		var p spec.PleskImport
 		if err := decode(&p); err != nil {
