@@ -28,7 +28,7 @@ Perubahan ini butuh beberapa menit sampai beberapa jam.
 
 | Jenis | Untuk |
 |---|---|
-| PHP | WordPress dan Laravel (dipasangkan otomatis beserta database), atau file PHP sendiri |
+| PHP | Laravel (dipasangkan otomatis beserta database), atau file PHP sendiri. WordPress ditambahkan di **WP Toolkit** |
 | Statis | file HTML, CSS, dan JavaScript |
 | Reverse proxy | program yang sudah berjalan di sebuah port di server ini |
 | Node.js, Python, Go | aplikasi sendiri; KitePanel menjalankan dan menjaganya tetap hidup |

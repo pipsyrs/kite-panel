@@ -28,7 +28,7 @@ server's IP address. This can take a few minutes up to some hours.
 
 | Type | For |
 |---|---|
-| PHP | WordPress and Laravel (installed for you, with a database), or your own PHP files |
+| PHP | Laravel (installed for you, with a database), or your own PHP files. Add WordPress in **WP Toolkit** |
 | Static | HTML, CSS and JavaScript files |
 | Reverse proxy | a program that already listens on a port of this server |
 | Node.js, Python, Go | your own app; KitePanel starts it and keeps it running |
