@@ -121,3 +121,27 @@ func TestNginxErrorPagesLive(t *testing.T) {
 		}
 	}
 }
+
+func TestRefreshErrorPages(t *testing.T) {
+	root := t.TempDir()
+	write := func(p, s string) {
+		os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755)
+		os.WriteFile(filepath.Join(root, p), []byte(s), 0o644)
+	}
+	read := func(p string) string { b, _ := os.ReadFile(filepath.Join(root, p)); return string(b) }
+	refreshErrorPages(root) // nothing there yet
+	write("default/404.html", "old default")
+	write("sites/a.com/404.html", "old default")
+	write("sites/b.com/404.html", "my own page")
+	refreshErrorPages(root)
+	want := spec.DefaultErrorPage(404)
+	if read("default/404.html") != want || read("sites/a.com/404.html") != want {
+		t.Error("the default pages were not updated")
+	}
+	if read("sites/b.com/404.html") != "my own page" {
+		t.Error("a website's own page was replaced")
+	}
+	if fileExists(filepath.Join(root, "default/500.html")) {
+		t.Error("pages were made on a server without them")
+	}
+}

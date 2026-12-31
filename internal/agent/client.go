@@ -89,6 +89,7 @@ func (a *Agent) Run(ctx context.Context) {
 		}
 		fixConfigModes(appConfDir, "/etc/systemd/system", cronFile)
 		go ensureNginxMaps(ctx)
+		refreshErrorPages(spec.ErrorPageRoot)
 	}
 	backoff := time.Second
 	for ctx.Err() == nil {
