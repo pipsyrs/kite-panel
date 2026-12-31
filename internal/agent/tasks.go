@@ -73,6 +73,12 @@ func (e *Executor) Do(ctx context.Context, job protocol.Job) (json.RawMessage, e
 			return nil, err
 		}
 		return e.PleskImport(ctx, p)
+	case spec.ActionCpanelImport:
+		var p spec.CpanelImport
+		if err := decode(&p); err != nil {
+			return nil, err
+		}
+		return e.CpanelImport(ctx, p)
 	case spec.ActionSiteDelete:
 		var d spec.SiteDelete
 		if err := decode(&d); err != nil {

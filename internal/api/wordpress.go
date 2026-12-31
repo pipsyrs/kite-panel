@@ -29,9 +29,44 @@ const (
 	wpParallel   = 3
 )
 
-type wpCheckState struct {
+// checkQueue looks at websites in the background, a few at a time.
+type checkQueue struct {
 	mu      sync.Mutex
 	running map[string]bool // website ids
+}
+
+func (q *checkQueue) busy(id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.running[id]
+}
+
+func (q *checkQueue) start(ids []string, look func(id string)) {
+	q.mu.Lock()
+	if q.running == nil {
+		q.running = map[string]bool{}
+	}
+	todo := make(chan string, len(ids))
+	n := 0
+	for _, id := range ids {
+		if !q.running[id] {
+			q.running[id] = true
+			todo <- id
+			n++
+		}
+	}
+	q.mu.Unlock()
+	close(todo)
+	for range min(wpParallel, n) {
+		go func() {
+			for id := range todo {
+				look(id)
+				q.mu.Lock()
+				delete(q.running, id)
+				q.mu.Unlock()
+			}
+		}()
+	}
 }
 
 type wpRow struct {
@@ -146,46 +181,25 @@ func (s *Server) listWP(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, row)
 	}
 	s.startWPChecks(ctx, due)
-	s.wp.mu.Lock()
 	for _, row := range rows {
-		row.Checking = s.wp.running[row.ID]
+		row.Checking = s.wp.busy(row.ID)
 	}
-	s.wp.mu.Unlock()
 	writeJSON(w, 200, map[string]any{"sites": rows})
 }
 
-// startWPChecks looks at websites in the background, a few at a time.
 func (s *Server) startWPChecks(ctx context.Context, sites []*store.Site) {
-	s.wp.mu.Lock()
-	if s.wp.running == nil {
-		s.wp.running = map[string]bool{}
-	}
-	sites = slices.DeleteFunc(sites, func(x *store.Site) bool { return s.wp.running[x.ID] })
-	for _, x := range sites {
-		s.wp.running[x.ID] = true
-	}
-	s.wp.mu.Unlock()
-	if len(sites) == 0 {
-		return
-	}
 	ctx = context.WithoutCancel(ctx)
-	todo := make(chan *store.Site, len(sites))
+	by := map[string]*store.Site{}
+	ids := []string{}
 	for _, x := range sites {
-		todo <- x
+		by[x.ID] = x
+		ids = append(ids, x.ID)
 	}
-	close(todo)
-	for range min(wpParallel, len(sites)) {
-		go func() {
-			for x := range todo {
-				if _, _, err := s.lookWP(ctx, x, true); err != nil {
-					slog.Warn("WordPress check", "site", x.Domain, "err", err)
-				}
-				s.wp.mu.Lock()
-				delete(s.wp.running, x.ID)
-				s.wp.mu.Unlock()
-			}
-		}()
-	}
+	s.wp.start(ids, func(id string) {
+		if _, _, err := s.lookWP(ctx, by[id], true); err != nil {
+			slog.Warn("WordPress check", "site", by[id].Domain, "err", err)
+		}
+	})
 }
 
 // lookWP asks a WordPress about itself and keeps the answer.

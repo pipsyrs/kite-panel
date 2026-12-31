@@ -52,29 +52,29 @@ func NewSFTP(cfg SFTPConfig) *SFTPClient { return &SFTPClient{cfg: cfg} }
 
 var _ Store = (*SFTPClient)(nil)
 
-// session connects and logs in; close ends both the SFTP session and the connection. The
-// connection is closed when ctx ends, which also stops a transfer in progress.
-func (c *SFTPClient) session(ctx context.Context) (*sftp.Client, func(), error) {
-	addr := c.cfg.Host
+// Dial connects and logs in over SSH. The connection is closed when ctx ends, which also stops
+// a transfer in progress; close ends it earlier.
+func Dial(ctx context.Context, cfg SFTPConfig) (*ssh.Client, func(), error) {
+	addr := cfg.Host
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		addr = net.JoinHostPort(addr, "22")
 	}
 	var auth []ssh.AuthMethod
-	if c.cfg.PrivateKey != "" {
-		signer, err := ssh.ParsePrivateKey([]byte(c.cfg.PrivateKey))
+	if cfg.PrivateKey != "" {
+		signer, err := ssh.ParsePrivateKey([]byte(cfg.PrivateKey))
 		if err != nil {
 			return nil, nil, errors.New("the private key cannot be read (an OpenSSH or PEM key without a passphrase is needed)")
 		}
 		auth = append(auth, ssh.PublicKeys(signer))
 	}
-	if c.cfg.Password != "" {
-		auth = append(auth, ssh.Password(c.cfg.Password))
+	if cfg.Password != "" {
+		auth = append(auth, ssh.Password(cfg.Password))
 	}
 	conf := &ssh.ClientConfig{
-		User: c.cfg.User,
+		User: cfg.User,
 		Auth: auth,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			if fp := ssh.FingerprintSHA256(key); fp != c.cfg.HostKey {
+			if fp := ssh.FingerprintSHA256(key); fp != cfg.HostKey {
 				return ErrHostKey{fp}
 			}
 			return nil
@@ -85,7 +85,7 @@ func (c *SFTPClient) session(ctx context.Context) (*sftp.Client, func(), error) 
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		if errors.Is(err, errBlocked) {
-			return nil, nil, errors.New("this address cannot be used for backups")
+			return nil, nil, errors.New("this address cannot be used: it is this server itself or an internal one")
 		}
 		return nil, nil, fmt.Errorf("could not connect to %s: %w", addr, err)
 	}
@@ -104,20 +104,28 @@ func (c *SFTPClient) session(ctx context.Context) (*sftp.Client, func(), error) 
 	}
 	_ = conn.SetDeadline(time.Time{})
 	client := ssh.NewClient(sc, chans, reqs)
+	stop := context.AfterFunc(ctx, func() { client.Close() })
+	return client, func() { stop(); client.Close() }, nil
+}
+
+// session connects and starts SFTP; close ends both.
+func (c *SFTPClient) session(ctx context.Context) (*sftp.Client, func(), error) {
+	client, done, err := Dial(ctx, c.cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 	s, err := sftp.NewClient(client, sftp.UseConcurrentWrites(true))
 	if err != nil {
-		client.Close()
+		done()
 		return nil, nil, errors.New("the server does not offer SFTP")
 	}
-	stop := context.AfterFunc(ctx, func() { client.Close() })
-	return s, func() { stop(); s.Close(); client.Close() }, nil
+	return s, func() { s.Close(); done() }, nil
 }
 
 // HostKeyOf connects only far enough to read the server's host key.
-func (c *SFTPClient) HostKeyOf(ctx context.Context) (string, error) {
-	probe := *c
-	probe.cfg.HostKey = "-" // never matches: the handshake stops at the key
-	_, _, err := probe.session(ctx)
+func HostKeyOf(ctx context.Context, cfg SFTPConfig) (string, error) {
+	cfg.HostKey = "-" // never matches: the handshake stops at the key
+	_, _, err := Dial(ctx, cfg)
 	var hk ErrHostKey
 	if errors.As(err, &hk) {
 		return hk.Fingerprint, nil

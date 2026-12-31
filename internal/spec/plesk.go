@@ -58,19 +58,24 @@ func (p *PleskImport) Validate() error {
 	if !ValidPleskFile(p.File) {
 		return errors.New("invalid backup file")
 	}
-	p.Site.Normalize()
-	if err := p.Site.Validate(); err != nil {
+	return validImport(&p.Site, p.Domain, p.Databases)
+}
+
+// validImport checks what every import holds: the new website and where its databases come from.
+func validImport(site *Site, domain string, dbs []CloneDB) error {
+	site.Normalize()
+	if err := site.Validate(); err != nil {
 		return err
 	}
-	if p.Site.Domain != p.Domain || (p.Site.Type != "php" && p.Site.Type != "static") {
+	if site.Domain != domain || (site.Type != "php" && site.Type != "static") {
 		return errors.New("invalid website")
 	}
-	if len(p.Databases) > MaxCloneDatabases {
+	if len(dbs) > MaxCloneDatabases {
 		return errors.New("too many databases")
 	}
-	for _, d := range p.Databases {
+	for _, d := range dbs {
 		if !pleskNameRe.MatchString(d.From.Name) || (d.From.User != "" && !pleskNameRe.MatchString(d.From.User)) {
-			return errors.New("invalid database name in the backup")
+			return errors.New("invalid database name in the source")
 		}
 		if err := d.To.Validate(true); err != nil {
 			return err
@@ -82,7 +87,7 @@ func (p *PleskImport) Validate() error {
 	return nil
 }
 
-// pleskNameRe is what a database or user name in a Plesk backup may hold.
+// pleskNameRe is what a database or user name in an import may hold.
 var pleskNameRe = regexp.MustCompile(`^[A-Za-z0-9_.$-]{1,64}$`)
 
 // ValidPleskName checks a database or user name read from a Plesk backup.

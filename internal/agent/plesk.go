@@ -436,20 +436,36 @@ func (e *Executor) pleskImport(ctx context.Context, p spec.PleskImport, done *sp
 			return err
 		}
 	}
-	c := spec.SiteClone{From: p.Site, Site: p.Site, SSL: p.SSL, Databases: p.Databases}
-	steps := 4 + len(p.Databases)
-	if p.SSL {
+	return e.importSite(ctx, p.Site, p.SSL, p.Databases, importSource{
+		files:  func(ctx context.Context, site spec.Site) error { return e.pleskFiles(ctx, file, dom, site) },
+		dump:   func(ctx context.Context, d spec.CloneDB) error { return e.pleskDumps(ctx, file, dom, d) },
+		manual: func() { e.reportManual(dom.Manual) },
+	}, done)
+}
+
+// importSource is where an imported website comes from.
+type importSource struct {
+	files  func(ctx context.Context, site spec.Site) error // writes them into the website's folder
+	dump   func(ctx context.Context, d spec.CloneDB) error // loads d.From into d.To, which exists
+	manual func()                                          // says what was not brought over
+}
+
+// importSite creates a website, closed until its files and databases are in place.
+func (e *Executor) importSite(ctx context.Context, site spec.Site, ssl bool, dbs []spec.CloneDB, src importSource, done *spec.SiteCloneResult) error {
+	c := spec.SiteClone{From: site, Site: site, SSL: ssl, Databases: dbs}
+	steps := 4 + len(dbs)
+	if ssl {
 		steps++
 	}
 	e.startSteps(steps)
-	e.beginStep("Website " + p.Site.Domain)
+	e.beginStep("Website " + site.Domain)
 	closed := func(s spec.Site) spec.Site { s.Enabled = false; return s }
-	if _, err := e.SiteApply(ctx, closed(p.Site), false); err != nil {
+	if _, err := e.SiteApply(ctx, closed(site), false); err != nil {
 		return err
 	}
-	if p.SSL {
+	if ssl {
 		e.beginStep("SSL certificate")
-		s := p.Site
+		s := site
 		s.SSL = true
 		if raw, err := e.SiteApply(ctx, closed(s), true); err == nil {
 			c.Site, c.From = s, s
@@ -458,12 +474,12 @@ func (e *Executor) pleskImport(ctx context.Context, p spec.PleskImport, done *sp
 			e.Log("no certificate yet, going on without: " + err.Error())
 		}
 	}
-	err := e.pleskContent(ctx, file, dom, c, done)
+	err := e.importContent(ctx, c, src, done)
 	if err == nil {
 		e.beginStep("Opening the website")
 		if _, err = e.SiteApply(ctx, c.Site, false); err == nil {
 			done.Site = true
-			pleskReportManual(e, dom)
+			src.manual()
 			e.Log("==> imported: " + siteURL(c.Site))
 			return nil
 		}
@@ -479,8 +495,26 @@ func (e *Executor) pleskImport(ctx context.Context, p spec.PleskImport, done *sp
 	return err
 }
 
-func (e *Executor) pleskContent(ctx context.Context, file string, dom spec.PleskDomain, c spec.SiteClone, done *spec.SiteCloneResult) error {
+func (e *Executor) importContent(ctx context.Context, c spec.SiteClone, src importSource, done *spec.SiteCloneResult) error {
 	e.beginStep("Files")
+	if err := src.files(ctx, c.Site); err != nil {
+		return err
+	}
+	for _, d := range c.Databases {
+		e.beginStep("Database " + d.From.Name + " → " + d.To.Name)
+		if err := e.Database(ctx, spec.ActionDBCreate, d.To); err != nil {
+			return fmt.Errorf("could not create the database %s: %w", d.To.Name, err)
+		}
+		done.Databases = append(done.Databases, d.To.Name)
+		if err := src.dump(ctx, d); err != nil {
+			return err
+		}
+	}
+	e.beginStep("Configuration")
+	return e.cloneConfigure(ctx, c)
+}
+
+func (e *Executor) pleskFiles(ctx context.Context, file string, dom spec.PleskDomain, site spec.Site) error {
 	if len(dom.Files) == 0 && !e.DryRun {
 		e.Log("NOTE: the backup holds no files for " + dom.Name)
 	}
@@ -489,35 +523,31 @@ func (e *Executor) pleskContent(ctx context.Context, file string, dom spec.Plesk
 		if f.Type == "docroot" {
 			strip = ""
 		}
-		if err := e.pleskExtract(ctx, file, f.Path, strip, c.Site); err != nil {
+		if err := e.pleskExtract(ctx, file, f.Path, strip, site); err != nil {
 			return err
 		}
 	}
-	for _, d := range c.Databases {
-		e.beginStep("Database " + d.From.Name + " → " + d.To.Name)
-		i := slices.IndexFunc(dom.Databases, func(x spec.PleskDatabase) bool { return x.Name == d.From.Name && x.Engine == d.From.Engine })
-		if i < 0 && !e.DryRun {
-			return errors.New("the database " + d.From.Name + " is not in this backup")
-		}
-		if err := e.Database(ctx, spec.ActionDBCreate, d.To); err != nil {
-			return fmt.Errorf("could not create the database %s: %w", d.To.Name, err)
-		}
-		done.Databases = append(done.Databases, d.To.Name)
-		if e.DryRun {
-			continue
-		}
-		dumps := dom.Databases[i].Dumps
-		if len(dumps) == 0 {
-			e.Log("NOTE: the backup holds no dump of " + d.From.Name + ": the new database is empty")
-		}
-		for _, dump := range dumps {
-			if err := e.pleskImportDump(ctx, file, dump.Path, d); err != nil {
-				return err
-			}
+	return nil
+}
+
+func (e *Executor) pleskDumps(ctx context.Context, file string, dom spec.PleskDomain, d spec.CloneDB) error {
+	if e.DryRun {
+		return nil
+	}
+	i := slices.IndexFunc(dom.Databases, func(x spec.PleskDatabase) bool { return x.Name == d.From.Name && x.Engine == d.From.Engine })
+	if i < 0 {
+		return errors.New("the database " + d.From.Name + " is not in this backup")
+	}
+	dumps := dom.Databases[i].Dumps
+	if len(dumps) == 0 {
+		e.Log("NOTE: the backup holds no dump of " + d.From.Name + ": the new database is empty")
+	}
+	for _, dump := range dumps {
+		if err := e.pleskImportDump(ctx, file, dump.Path, d); err != nil {
+			return err
 		}
 	}
-	e.beginStep("Configuration")
-	return e.cloneConfigure(ctx, c)
+	return nil
 }
 
 // openEntry opens one archive of the backup.
@@ -602,10 +632,17 @@ func (e *Executor) pleskExtract(ctx context.Context, file, entry, strip string, 
 	if err != nil {
 		return err
 	}
+	xerr := e.extractInto(ctx, r, entry, strip, site)
+	werr := wait()
+	return cmp.Or(xerr, werr)
+}
+
+// extractInto unpacks the part of a tar stream below strip into the website's folder, as the
+// website's user.
+func (e *Executor) extractInto(ctx context.Context, r io.Reader, what, strip string, site spec.Site) error {
 	br := bufio.NewReaderSize(r, 1<<16)
 	if !isTar(br) {
-		_ = wait()
-		return errors.New(entry + " is not a tar archive")
+		return errors.New(what + " is not a tar archive")
 	}
 	cred, err := userCred(site.User)
 	if err != nil {
@@ -625,15 +662,11 @@ func (e *Executor) pleskExtract(ctx context.Context, file, entry, strip string, 
 	}()
 	xerr := e.cmdInputAs(ctx, cloneEnv, cred, pr, "tar", "-C", spec.SiteBase(site.Domain), "--no-same-owner", "--no-overwrite-dir", "-xpf", "-")
 	pr.Close()
-	err = <-ferr
-	werr := wait()
-	switch {
+	switch err = <-ferr; {
 	case xerr != nil:
 		return errors.New("could not write the files (see log)")
 	case err != nil:
-		return fmt.Errorf("%s: %w", entry, err)
-	case werr != nil:
-		return werr
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	e.Log(strconv.Itoa(n) + " files and folders")
 	return nil
@@ -738,14 +771,15 @@ func (e *Executor) pleskImportDump(ctx context.Context, file, entry string, d sp
 	return werr
 }
 
-// pleskReportManual lists what the import did not bring over.
-func pleskReportManual(e *Executor, d spec.PleskDomain) {
+// reportManual lists what an import did not bring over.
+func (e *Executor) reportManual(manual map[string]int) {
 	labels := map[string]string{"mailboxes": "mailboxes (Mail)", "dns_records": "DNS records (DNS)", "ftp_accounts": "FTP accounts (FTP)",
 		"cron_jobs": "cron jobs (Cron)", "certificates": "SSL certificates (SSL tab)", "subdomains": "subdomains (new websites)",
 		"additional_domains": "additional domains (new websites)", "domain_aliases": "domain aliases (Settings)",
-		"protected_folders": "password-protected folders (Access)", "mailing_lists": "mailing lists"}
-	keys := make([]string, 0, len(d.Manual))
-	for k, v := range d.Manual {
+		"protected_folders": "password-protected folders (Access)", "mailing_lists": "mailing lists",
+		"postgresql": "PostgreSQL databases (Databases)"}
+	keys := make([]string, 0, len(manual))
+	for k, v := range manual {
 		if v > 0 {
 			keys = append(keys, k)
 		}
@@ -756,6 +790,6 @@ func pleskReportManual(e *Executor, d spec.PleskDomain) {
 	sort.Strings(keys)
 	e.Log("Set up again by hand:")
 	for _, k := range keys {
-		e.Log(fmt.Sprintf("  - %d %s", d.Manual[k], cmp.Or(labels[k], k)))
+		e.Log(fmt.Sprintf("  - %d %s", manual[k], cmp.Or(labels[k], k)))
 	}
 }

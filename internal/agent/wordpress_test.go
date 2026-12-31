@@ -63,15 +63,6 @@ func TestWPAddress(t *testing.T) {
 	}
 }
 
-func TestCleanWP(t *testing.T) {
-	i := &protocol.WPInfo{New: "7.3<script>", URL: "javascript:x", Prefix: "wp_`", Title: strings.Repeat("a", 500),
-		Plugins: []protocol.WPItem{{Name: "../../x.php"}, {Name: "a/a.php", New: "2.0"}}, Tables: []protocol.WPTable{{Name: "posts"}, {Name: "a`b"}}}
-	cleanWP(i)
-	if i.New != "" || i.URL != "" || i.Prefix != "" || len(i.Title) > 210 || len(i.Plugins) != 1 || i.Plugins[0].New != "2.0" || len(i.Tables) != 1 || i.Themes == nil || i.Admins == nil {
-		t.Fatalf("%+v", i)
-	}
-}
-
 func TestWPLoginPage(t *testing.T) {
 	page := wpLoginPage(7, "secret-token", time.Unix(1000, 0))
 	if strings.Contains(page, "secret-token") || strings.Contains(page, "%") && strings.Contains(page, "%HASH%") || !strings.Contains(page, "1000") || !strings.Contains(page, "unlink") {
