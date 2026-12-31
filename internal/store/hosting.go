@@ -239,6 +239,13 @@ func (s *Store) SettleSite(ctx context.Context, id string, status string) error 
 	return err
 }
 
+// FailPendingSite marks a website as broken when nothing has set it up yet; one that was set
+// up before keeps its status.
+func (s *Store) FailPendingSite(ctx context.Context, id string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE sites SET status='error' WHERE id=? AND status='pending'`, id)
+	return err
+}
+
 func (s *Store) SetSiteSSL(ctx context.Context, id string, ssl bool, expires *int64) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE sites SET ssl=?, ssl_expires_at=COALESCE(?, ssl_expires_at) WHERE id=?`, ssl, expires, id)
 	return err
@@ -346,6 +353,13 @@ func (s *Store) SettleDatabasePassword(ctx context.Context, id string, ok bool) 
 	}
 	_, err := s.DB.ExecContext(ctx, q, id)
 	return err
+}
+
+// DatabasePasswordPending returns the sealed password the server has not confirmed, "" if none.
+func (s *Store) DatabasePasswordPending(ctx context.Context, id string) (string, error) {
+	var sealed string
+	err := s.DB.QueryRowContext(ctx, `SELECT password_pending FROM databases WHERE id=?`, id).Scan(&sealed)
+	return sealed, notFound(err)
 }
 
 // DatabasePassword returns the sealed password, "" when the panel does not hold it.

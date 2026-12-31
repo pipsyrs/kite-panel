@@ -61,8 +61,10 @@ type Server struct {
 	repair      repairTracker
 	clean       cleanTracker
 	updates     updateCache
-	onceMu      sync.Mutex  // held while a by-hand task is checked for a running twin and queued
-	cronDirty   atomic.Bool // a cron change could not reach the agent yet
+	onceMu      sync.Mutex      // held while a by-hand task is checked for a running twin and queued
+	cronDirty   atomic.Bool     // a cron change could not reach the agent yet
+	pwMu        sync.Mutex      // held while a database password reset is queued
+	pwLost      map[string]bool // databases whose reset was cut off: repeated when the agent is back
 	wafHist     wafHistory
 	sec         secState
 	mcpCalls    mcpCalls
@@ -104,6 +106,7 @@ func New(o Options) *Server {
 		hookIP:      auth.NewLimiter(10, 15*time.Minute, 15*time.Minute),
 		pwGate:      make(chan struct{}, maxPasswordChecks),
 		totpLast:    map[string]int64{},
+		pwLost:      map[string]bool{},
 		mon:         newMonitor(),
 	}
 	if o.Store != nil && o.Hub != nil {
@@ -125,6 +128,7 @@ func New(o Options) *Server {
 		s.resyncWAF(ctx)
 		s.resyncMail(ctx)
 		s.fixDBGrants(ctx)
+		s.retryDBPasswords(ctx)
 		s.autoGeoIP(ctx)
 		s.addCertNames(ctx)
 		s.moveSiteData(ctx)

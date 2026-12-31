@@ -604,6 +604,15 @@ func (s *Server) noteBackupIncomplete(ctx context.Context, title, errMsg string)
 		Message: truncate(errMsg, 500)}, 0)
 }
 
+// noteRestoreIncomplete warns that a full restore ran without the panel learning what came back.
+func (s *Server) noteRestoreIncomplete(ctx context.Context) {
+	if !s.alertRules(ctx).Backup {
+		return
+	}
+	s.event(ctx, store.Alert{Rule: "backup", Key: "restore:full", Level: "critical", Title: "Full restore incomplete",
+		Message: "The server was restored, but the panel could not read the report: restored websites and databases may be missing from its lists."}, 0)
+}
+
 func (s *Server) noteUpdate(ctx context.Context, version string) {
 	if !s.alertRules(ctx).Update {
 		return

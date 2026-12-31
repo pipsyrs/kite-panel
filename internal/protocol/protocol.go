@@ -117,6 +117,8 @@ type JobResult struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 	Stopped bool            `json:"stopped,omitempty"` // ended by a stop request
 	Lost    bool            `json:"-"`                 // the panel gave up on it: what it did on the server is unknown
+	// DataLost: the job ended as OK says, but its data was too large to send or keep.
+	DataLost bool `json:"data_lost,omitempty"`
 }
 
 // Job control actions.

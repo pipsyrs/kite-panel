@@ -186,9 +186,10 @@ func (s *Server) setupDBTools(w http.ResponseWriter, r *http.Request) {
 }
 
 // dbToolsDone promotes the pending state once the agent has published it.
-func (s *Server) dbToolsDone(ctx context.Context, res protocol.JobResult) {
+func (s *Server) dbToolsDone(ctx context.Context, j *store.Job, res protocol.JobResult) {
 	dbToolsMu.Lock()
 	defer dbToolsMu.Unlock()
+	s.syncDone(ctx, dbToolsSyncedKey, j, res)
 	t, err := s.loadDBTools(ctx)
 	if err != nil || t.Pending == nil {
 		return
@@ -235,7 +236,7 @@ func (s *Server) resyncDBTools(ctx context.Context) {
 	dbToolsMu.Lock()
 	defer dbToolsMu.Unlock()
 	kv, err := s.store.Settings(ctx)
-	version := s.version + "/" + s.localAgentVersion(ctx)
+	version := s.syncVersion(ctx)
 	if err != nil || kv[dbToolsSyncedKey] == version {
 		return
 	}
@@ -256,12 +257,12 @@ func (s *Server) resyncDBTools(ctx context.Context) {
 	if s.saveDBTools(ctx, t) != nil {
 		return
 	}
-	if _, err := s.queueJob(ctx, nil, nil, spec.ActionDBTools, "Publish database tools on port "+strconv.Itoa(a.Port), "", job); err != nil {
+	// dbToolsDone marks the version as synced once the agent has done it.
+	if _, err := s.queueJobMeta(ctx, nil, nil, spec.ActionDBTools, "Publish database tools on port "+strconv.Itoa(a.Port), "", job,
+		map[string]any{syncedMeta: version}); err != nil {
 		t.Pending = nil
 		_ = s.saveDBTools(ctx, t)
-		return
 	}
-	_ = s.store.SetSettings(ctx, map[string]string{dbToolsSyncedKey: version})
 }
 
 // pmaSignOn opens phpMyAdmin signed in as a database's own user: the agent keeps the login

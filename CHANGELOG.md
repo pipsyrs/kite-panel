@@ -19,6 +19,13 @@ The single source of the version number is the `VERSION` file.
 ### Changed
 - The address for claude.ai is managed in the Claude dialog only and no longer appears under Websites. An address set up with 0.40.0 moves there by itself; a website you already had stays listed.
 
+### Fixed
+- A website or database could stay "pending" or "deleting" when the connection to the server agent ended at the moment its task finished.
+- A failed certificate request marked a broken website as active.
+- The WAF and the database tools were not updated again after an update when the first try failed. They are now retried when the agent reconnects.
+- A database password reset that was cut off left the panel with the old password while the server might have the new one. The reset now runs again when the agent reconnects.
+- A full restore whose report was too large looked complete although restored websites and databases could be missing from the panel. It now says so and sends an alert.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

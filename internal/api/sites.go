@@ -824,8 +824,10 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 				exp = &out.Expires
 			}
 			_ = s.store.SetSiteSSL(ctx, siteID, true, exp)
+			_ = s.store.SettleSite(ctx, siteID, "active")
+		} else {
+			_ = s.store.FailPendingSite(ctx, siteID)
 		}
-		_ = s.store.SettleSite(ctx, siteID, "active")
 	case spec.ActionSiteDelete:
 		if !res.OK {
 			_ = s.store.SetSiteStatus(ctx, siteID, "error")
@@ -869,7 +871,9 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 			s.syncCron(ctx, nil)
 		}
 	case spec.ActionDBTools:
-		s.dbToolsDone(ctx, res)
+		s.dbToolsDone(ctx, j, res)
+	case spec.ActionWAF:
+		s.syncDone(ctx, wafSyncedKey, j, res)
 	case spec.ActionDBGrants:
 		if res.OK {
 			_ = s.store.SetSettings(ctx, map[string]string{dbGrantsFixedKey: "1"})
@@ -902,7 +906,7 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		}
 		switch {
 		case j.Action == spec.ActionDBPassword:
-			_ = s.store.SettleDatabasePassword(ctx, p.ID, res.OK)
+			s.dbPasswordDone(ctx, j, p.ID, res)
 		case j.Action == spec.ActionDBCreate:
 			s.dbCreated(ctx, p.ID, res.OK, res.Lost)
 		case res.OK:

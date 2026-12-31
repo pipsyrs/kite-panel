@@ -251,7 +251,7 @@ func encodeMessage(typ, id string, data any) ([]byte, error) {
 	case protocol.Response:
 		return protocol.Encode(typ, id, protocol.Response{Error: "the answer is too large: ask for fewer lines or a smaller file"})
 	case protocol.JobResult:
-		d.Data = nil
+		d.Data, d.DataLost = nil, true
 		return protocol.Encode(typ, id, d)
 	}
 	return nil, fmt.Errorf("%d bytes is too large", len(b))

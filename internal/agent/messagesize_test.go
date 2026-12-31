@@ -119,8 +119,8 @@ func TestEncodeMessageLimit(t *testing.T) {
 	}
 	var j protocol.JobResult
 	b, err = encodeMessage(protocol.TypeJobResult, "1", protocol.JobResult{OK: true, Data: big})
-	if decode(b, err, &j); !j.OK || j.Data != nil {
-		t.Fatal("a too large job result must keep its outcome")
+	if decode(b, err, &j); !j.OK || j.Data != nil || !j.DataLost {
+		t.Fatal("a too large job result must keep its outcome and say that its data is gone")
 	}
 	if _, err := encodeMessage(protocol.TypeJobLog, "1", protocol.JobLog{Line: string(big)}); err == nil {
 		t.Fatal("a too large log line was sent")

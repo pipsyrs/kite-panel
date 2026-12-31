@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math/big"
@@ -178,6 +179,13 @@ func (s *Server) databasePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, err.Error())
 		return
 	}
+	s.pwMu.Lock() // a retry of an earlier reset must not be queued after this one
+	defer s.pwMu.Unlock()
+	before, err := s.store.DatabasePasswordPending(r.Context(), rec.ID)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
 	// Pending first: the job may finish before this handler returns.
 	if err := s.store.SetDatabasePasswordPending(r.Context(), rec.ID, s.sealer.Seal(d.Password)); err != nil {
 		internalErr(w, r, err)
@@ -185,12 +193,73 @@ func (s *Server) databasePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := s.queueJob(r.Context(), actorID(r), rec.SiteID, spec.ActionDBPassword, "Reset password of "+rec.Username, rec.ID, d)
 	if err != nil {
-		_ = s.store.SettleDatabasePassword(r.Context(), rec.ID, false)
+		ctx := context.WithoutCancel(r.Context())
+		if s.pwLost[rec.ID] { // the earlier reset is still to be repeated
+			_ = s.store.SetDatabasePasswordPending(ctx, rec.ID, before)
+		} else {
+			_ = s.store.SettleDatabasePassword(ctx, rec.ID, false)
+		}
 		jobErr(w, r, err)
 		return
 	}
+	delete(s.pwLost, rec.ID)
 	s.audit(r, "database.password_reset", rec.Engine+" "+rec.Username)
 	writeJSON(w, 202, map[string]any{"password": d.Password, "job": job})
+}
+
+// dbPasswordDone settles a password reset. When the agent was lost meanwhile, the server may have
+// either password: both are kept, and the reset runs again once the agent is back.
+func (s *Server) dbPasswordDone(ctx context.Context, j *store.Job, id string, res protocol.JobResult) {
+	var p struct {
+		Retry bool `json:"retry"`
+	}
+	_ = json.Unmarshal([]byte(j.Params), &p)
+	if res.Lost || p.Retry && !res.OK {
+		s.pwMu.Lock()
+		s.pwLost[id] = true
+		s.pwMu.Unlock()
+		return
+	}
+	if err := s.store.SettleDatabasePassword(ctx, id, res.OK); err != nil {
+		slog.Error("settle database password", "db", id, "err", err)
+	}
+}
+
+// retryDBPasswords repeats the password resets whose outcome is unknown.
+func (s *Server) retryDBPasswords(ctx context.Context) {
+	s.pwMu.Lock()
+	defer s.pwMu.Unlock()
+	for id := range s.pwLost {
+		done, err := s.retryDBPassword(ctx, id)
+		if err != nil {
+			slog.Warn("repeat database password reset", "db", id, "err", err)
+		}
+		if done {
+			delete(s.pwLost, id)
+		}
+	}
+}
+
+// retryDBPassword queues the reset again; done is false when it must be tried once more later.
+func (s *Server) retryDBPassword(ctx context.Context, id string) (done bool, err error) {
+	d, err := s.store.DatabaseByID(ctx, id)
+	if err != nil {
+		return isNotFound(err), err
+	}
+	sealed, err := s.store.DatabasePasswordPending(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if sealed == "" || d.Status == "deleting" {
+		return true, nil
+	}
+	pw, err := s.sealer.Open(sealed)
+	if err != nil {
+		return true, err
+	}
+	_, err = s.queueJobMeta(ctx, nil, d.SiteID, spec.ActionDBPassword, "Reset password of "+d.Username, id,
+		spec.Database{Engine: d.Engine, Name: d.Name, User: d.Username, Password: pw}, map[string]any{"retry": true})
+	return err == nil, err
 }
 
 // showDatabasePassword reveals a stored password on request; every view is audited.

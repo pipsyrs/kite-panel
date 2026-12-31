@@ -93,15 +93,18 @@ func decodeRow(raw json.RawMessage) (map[string]any, error) {
 
 // fullRestoreDone re-adds restored websites and databases that the panel no longer
 // lists, with their old ids (the website's Linux user is derived from it).
-func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) {
+func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) error {
 	var out struct {
 		Sites     []spec.FullSite `json:"sites"`
 		Databases []spec.FullDB   `json:"databases"`
 		Mail      *spec.FullMail  `json:"mail"`
 		Panel     bool            `json:"panel"` // its whole database comes back in a moment
 	}
-	if json.Unmarshal(data, &out) != nil || out.Panel {
-		return
+	if err := json.Unmarshal(data, &out); err != nil {
+		return err // too large to be sent
+	}
+	if out.Panel {
+		return nil
 	}
 	added, cronChanged := 0, false
 	for _, x := range out.Sites {
@@ -217,6 +220,7 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) {
 	}
 	// Restored WAF files may belong to websites whose WAF settings are gone.
 	s.resyncWAFNow(ctx)
+	return nil
 }
 
 func (s *Server) resyncWAFNow(ctx context.Context) {
