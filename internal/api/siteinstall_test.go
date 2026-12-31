@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/kitepanel/kitepanel/internal/auth"
@@ -95,13 +96,15 @@ func TestInstallRefused(t *testing.T) {
 func TestInstallDone(t *testing.T) {
 	for name, tc := range map[string]struct {
 		res      protocol.JobResult
-		site, db string // db "" = the record is gone
+		site, db string // "" = the record is gone
 		ssl      bool
 	}{
 		"installed":        {protocol.JobResult{OK: true, Data: json.RawMessage(`{"site":true,"database":true,"ssl_expires_at":4000000000}`)}, "active", "active", true},
 		"app failed":       {protocol.JobResult{Error: "x", Data: json.RawMessage(`{"site":true,"database":false}`)}, "active", "", false},
 		"cleanup failed":   {protocol.JobResult{Error: "x", Data: json.RawMessage(`{"site":true,"database":true}`)}, "active", "active", false},
 		"website failed":   {protocol.JobResult{Error: "x", Data: json.RawMessage(`{"site":false,"database":false}`)}, "error", "", false},
+		"nothing created":  {protocol.JobResult{Error: "x", Data: json.RawMessage(`{"site":false,"database":false,"untouched":true}`)}, "", "", false},
+		"lost, untouched":  {protocol.JobResult{Error: "x", Lost: true, Data: json.RawMessage(`{"untouched":true}`)}, "error", "error", false},
 		"agent too old":    {protocol.JobResult{Error: "unknown action"}, "error", "", false},
 		"agent went away":  {protocol.JobResult{Error: "x", Lost: true}, "error", "error", false},
 		"stopped in queue": {protocol.JobResult{Error: "x", Stopped: true}, "error", "", false},
@@ -117,7 +120,11 @@ func TestInstallDone(t *testing.T) {
 			_ = p.st.SetDatabasePasswordPending(ctx, d.ID, "sealed")
 			p.s.onJobDone(ctx, &store.Job{SiteID: &x.ID, Action: spec.ActionSiteInstall, Params: `{"id":"` + d.ID + `"}`}, tc.res)
 			got, err := p.st.SiteByID(ctx, x.ID)
-			if err != nil || got.Status != tc.site || got.SSL != tc.ssl {
+			if tc.site == "" {
+				if !errors.Is(err, store.ErrNotFound) {
+					t.Errorf("the website is still there: %+v, %v", got, err)
+				}
+			} else if err != nil || got.Status != tc.site || got.SSL != tc.ssl {
 				t.Errorf("website %+v, %v", got, err)
 			}
 			db := ""

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
@@ -29,8 +30,9 @@ var installExtensions = map[string][]string{
 	"laravel":   {"curl", "mbstring", "xml", "zip"},
 }
 
-// SiteInstall creates a website with its certificate, database and application. A failed
-// application leaves an empty website behind: its files and database are removed again.
+// SiteInstall creates a website with its certificate, database and application. When the
+// application fails after the website was created, the empty website stays: its files and
+// database are removed again.
 func (e *Executor) SiteInstall(ctx context.Context, i spec.SiteInstall) (json.RawMessage, error) {
 	if err := i.Validate(); err != nil {
 		return nil, err
@@ -43,6 +45,7 @@ func (e *Executor) SiteInstall(ctx context.Context, i spec.SiteInstall) (json.Ra
 
 func (e *Executor) siteInstall(ctx context.Context, i spec.SiteInstall, done *spec.SiteInstallResult) error {
 	name, base := spec.InstallApps[i.App], spec.SiteBase(i.Site.Domain)
+	done.Untouched = true
 	// Files kept from a deleted website are somebody's data.
 	if err := folderEmpty(base); err != nil && !e.DryRun {
 		return err
@@ -55,6 +58,20 @@ func (e *Executor) siteInstall(ctx context.Context, i spec.SiteInstall, done *sp
 		steps++
 	}
 	e.startSteps(steps)
+	// Downloaded first: when wordpress.org refuses, nothing has been created yet.
+	var archive *os.File
+	if i.App == "wordpress" {
+		e.beginStep("Download WordPress")
+		if !e.DryRun {
+			var err error
+			if archive, err = e.fetchWordPress(ctx); err != nil {
+				return fmt.Errorf("nothing was created: %w", err)
+			}
+			defer os.Remove(archive.Name())
+			defer archive.Close()
+		}
+	}
+	done.Untouched = false
 	e.beginStep("Website " + i.Site.Domain)
 	// Closed (503) until the application is set up: before that, WordPress offers its
 	// installer to the first visitor, and bots follow new certificates within seconds.
@@ -74,7 +91,7 @@ func (e *Executor) siteInstall(ctx context.Context, i spec.SiteInstall, done *sp
 			e.Log("request it again in the website's SSL tab once its domain points to this server")
 		}
 	}
-	err := e.installApp(ctx, i, done)
+	err := e.installApp(ctx, i, archive, done)
 	if err == nil {
 		e.Log("opening the website")
 		if _, err = e.SiteApply(ctx, i.Site, false); err == nil {
@@ -98,7 +115,7 @@ func (e *Executor) siteInstall(ctx context.Context, i spec.SiteInstall, done *sp
 }
 
 // installApp creates the database and installs the application.
-func (e *Executor) installApp(ctx context.Context, i spec.SiteInstall, done *spec.SiteInstallResult) error {
+func (e *Executor) installApp(ctx context.Context, i spec.SiteInstall, archive *os.File, done *spec.SiteInstallResult) error {
 	e.beginStep("Database " + i.Database.Name)
 	if err := e.Database(ctx, spec.ActionDBCreate, i.Database); err != nil {
 		return fmt.Errorf("could not create the database: %w", err)
@@ -107,7 +124,7 @@ func (e *Executor) installApp(ctx context.Context, i spec.SiteInstall, done *spe
 	if i.App == "laravel" {
 		return e.installLaravel(ctx, i)
 	}
-	return e.installWordPress(ctx, i)
+	return e.installWordPress(ctx, i, archive)
 }
 
 // undoInstall removes the files and the database of a failed installation. A database that
@@ -212,30 +229,21 @@ var wpVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+)?$`)
 
 const maxWordPress = 200 << 20
 
-func (e *Executor) installWordPress(ctx context.Context, i spec.SiteInstall) error {
+func (e *Executor) installWordPress(ctx context.Context, i spec.SiteInstall, archive *os.File) error {
 	base := spec.SiteBase(i.Site.Domain)
-	e.beginStep("Download WordPress")
+	e.beginStep("Set up WordPress")
 	if e.DryRun {
-		e.beginStep("Set up WordPress")
 		return nil
 	}
-	file, err := e.fetchWordPress(ctx)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
 	cred, err := userCred(i.Site.User)
 	if err != nil {
 		return err
 	}
 	env := commandEnv(i.Site, i.Site.Runtimes(nil))
 	// The website user reads the archive through the open file, not through root's temp folder.
-	if err := e.cmdInputAs(ctx, env, cred, file, "tar", "-xzf", "-", "-C", base, "--strip-components=1", "--no-same-owner"); err != nil {
+	if err := e.cmdInputAs(ctx, env, cred, archive, "tar", "-xzf", "-", "-C", base, "--strip-components=1", "--no-same-owner"); err != nil {
 		return errors.New("could not unpack WordPress")
 	}
-
-	e.beginStep("Set up WordPress")
 	conf, err := renderWPConfig(i.Database)
 	if err != nil {
 		return err
@@ -253,11 +261,14 @@ func (e *Executor) installWordPress(ctx context.Context, i spec.SiteInstall) err
 	return nil
 }
 
+// wpHosts serve the same release files; the second is asked when the first one fails.
+var wpHosts = []string{"https://downloads.wordpress.org/release/", "https://wordpress.org/"}
+
 // fetchWordPress downloads the current release, checked against its published checksum.
 func (e *Executor) fetchWordPress(ctx context.Context) (*os.File, error) {
 	raw, err := e.fetch(ctx, "https://api.wordpress.org/core/version-check/1.7/", 1<<20)
 	if err != nil {
-		return nil, fmt.Errorf("could not reach wordpress.org: %w", err)
+		return nil, wpDownloadError(err)
 	}
 	var idx struct {
 		Offers []struct {
@@ -267,19 +278,19 @@ func (e *Executor) fetchWordPress(ctx context.Context) (*os.File, error) {
 	if json.Unmarshal(raw, &idx) != nil || len(idx.Offers) == 0 || !wpVersionRe.MatchString(idx.Offers[0].Version) {
 		return nil, errors.New("wordpress.org did not say which version is current")
 	}
-	url := "https://wordpress.org/wordpress-" + idx.Offers[0].Version + ".tar.gz"
 	e.Log("WordPress " + idx.Offers[0].Version)
-	sum, err := e.fetch(ctx, url+".sha1", 1024)
-	if err != nil {
-		return nil, err
+	var data []byte
+	for _, host := range wpHosts {
+		if data, err = e.fetchWPRelease(ctx, host+"wordpress-"+idx.Offers[0].Version+".tar.gz"); err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		e.Log(err.Error())
 	}
-	data, err := e.fetch(ctx, url, maxWordPress)
 	if err != nil {
-		return nil, err
-	}
-	got := sha1.Sum(data)
-	if hex.EncodeToString(got[:]) != strings.TrimSpace(string(sum)) {
-		return nil, errors.New("checksum mismatch: download rejected")
+		return nil, wpDownloadError(err)
 	}
 	e.Log("checksum OK")
 	f, err := os.CreateTemp("", "kp-wordpress-")
@@ -295,6 +306,30 @@ func (e *Executor) fetchWordPress(ctx context.Context) (*os.File, error) {
 		return nil, err
 	}
 	return f, nil
+}
+
+func (e *Executor) fetchWPRelease(ctx context.Context, url string) ([]byte, error) {
+	sum, err := e.fetch(ctx, url+".sha1", 1024)
+	if err != nil {
+		return nil, err
+	}
+	data, err := e.fetch(ctx, url, maxWordPress)
+	if err != nil {
+		return nil, err
+	}
+	if got := sha1.Sum(data); hex.EncodeToString(got[:]) != strings.TrimSpace(string(sum)) {
+		return nil, errors.New("checksum mismatch: download rejected")
+	}
+	return data, nil
+}
+
+// wpDownloadError says what to do about a failed download.
+func wpDownloadError(err error) error {
+	var he *httpError
+	if errors.As(err, &he) && he.code == http.StatusTooManyRequests {
+		return fmt.Errorf("wordpress.org limits downloads from this server's IP address for now, try again in a few hours (%w)", err)
+	}
+	return fmt.Errorf("could not download WordPress: %w", err)
 }
 
 // wpInstallPHP does what WordPress's own install page does, without the welcome email.

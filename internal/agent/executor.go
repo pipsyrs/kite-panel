@@ -532,7 +532,62 @@ func (e *Executor) writeFile(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(tmp, path)
 }
 
+// fetchWaits are the pauses before a download is tried again; a server that asks for more
+// than maxFetchWait is not waited for.
+var fetchWaits = []time.Duration{3 * time.Second, 10 * time.Second}
+
+const maxFetchWait = 30 * time.Second
+
+// httpError is an answer other than 200.
+type httpError struct {
+	url  string
+	code int
+	wait time.Duration // Retry-After, 0 = not given
+}
+
+func (e *httpError) Error() string { return fmt.Sprintf("GET %s: HTTP %d", e.url, e.code) }
+
+// temporary reports whether the same request may work a little later.
+func (e *httpError) temporary() bool {
+	switch e.code {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+func retryAfter(h string) time.Duration {
+	if n, err := strconv.Atoi(h); err == nil {
+		return time.Duration(min(max(n, 0), 86400)) * time.Second
+	}
+	if at, err := http.ParseTime(h); err == nil {
+		return max(time.Until(at), 0)
+	}
+	return 0
+}
+
+// fetch downloads into memory. A server that is busy or limits requests is asked again.
 func (e *Executor) fetch(ctx context.Context, url string, max int64) ([]byte, error) {
+	for n := 0; ; n++ {
+		b, err := e.fetchOnce(ctx, url, max)
+		var he *httpError
+		if err == nil || !errors.As(err, &he) || !he.temporary() || n >= len(fetchWaits) || he.wait > maxFetchWait {
+			return b, err
+		}
+		wait := fetchWaits[n]
+		if he.wait > wait {
+			wait = he.wait
+		}
+		e.Log(fmt.Sprintf("%s, trying again in %s", err, wait.Round(time.Second)))
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (e *Executor) fetchOnce(ctx context.Context, url string, max int64) ([]byte, error) {
 	if !strings.HasPrefix(url, "https://") {
 		return nil, errors.New("only https downloads are allowed")
 	}
@@ -547,7 +602,7 @@ func (e *Executor) fetch(ctx context.Context, url string, max int64) ([]byte, er
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: HTTP %d", url, res.StatusCode)
+		return nil, &httpError{url: url, code: res.StatusCode, wait: retryAfter(res.Header.Get("Retry-After"))}
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, max+1))
 	if int64(len(b)) > max {
