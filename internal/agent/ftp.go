@@ -225,11 +225,8 @@ func (e *Executor) syncSFTPConfig(ctx context.Context, all []spec.FTPAccount) er
 	} else if err := e.withRollback(ctx, sftpDropIn, []byte(conf), 0o644, []string{"sshd", "-t"}, nil); err != nil {
 		return err
 	}
-	// Socket-activated sshd reads the config for every connection; otherwise reload.
-	if _, err := output(ctx, "systemctl", "is-active", "--quiet", "ssh.socket"); err == nil && !e.DryRun {
-		return nil
-	}
-	return e.cmd(ctx, "systemctl", "reload", "ssh")
+	// Also when started by its socket, a running sshd keeps the config it started with.
+	return e.cmd(ctx, "systemctl", "try-reload-or-restart", "ssh")
 }
 
 // --- Pure-FTPd ---
