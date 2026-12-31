@@ -208,6 +208,7 @@ export function SiteFields({
   isNew,
   siteId,
   installing,
+  fixed,
 }: {
   value: SiteFormValue
   onChange: (v: SiteFormValue) => void
@@ -217,6 +218,8 @@ export function SiteFields({
   siteId?: string
   /** WordPress or Laravel is installed with the website: it decides the document root. */
   installing?: boolean
+  /** Type and application are given already. */
+  fixed?: boolean
 }) {
   const tr = useT()
   const canDocker = useAuth().can('docker.manage')
@@ -248,7 +251,7 @@ export function SiteFields({
       >
         <Textarea id="site-aliases" rows={2} onBlur={touched.blur('aliases')} value={value.aliases} placeholder="www.example.com" spellCheck={false} onChange={(e) => set('aliases', e.target.value.toLowerCase())} />
       </Field>
-      <div>
+      <div hidden={fixed}>
         <div className="mb-1.5 text-[13px] font-medium" id="site-type-label">
           {tr('Website type')}
         </div>
@@ -301,13 +304,15 @@ export function SiteFields({
                 ))}
               </Select>
             </Field>
-            <Field label={tr('Application')} htmlFor="site-preset" hint={tr('Sets the right URL rewrite rules.')}>
-              <Select id="site-preset" value={value.preset} onChange={(e) => set('preset', e.target.value as Site['preset'])}>
-                <option value="default">{tr('Generic PHP')}</option>
-                <option value="laravel">{tr('Laravel / Symfony')}</option>
-                <option value="wordpress">{tr('WordPress')}</option>
-              </Select>
-            </Field>
+            {!fixed && (
+              <Field label={tr('Application')} htmlFor="site-preset" hint={tr('Sets the right URL rewrite rules.')}>
+                <Select id="site-preset" value={value.preset} onChange={(e) => set('preset', e.target.value as Site['preset'])}>
+                  <option value="default">{tr('Generic PHP')}</option>
+                  <option value="laravel">{tr('Laravel / Symfony')}</option>
+                  <option value="wordpress">{tr('WordPress')}</option>
+                </Select>
+              </Field>
+            )}
           </div>
         ))}
       {!canChooseWeb(value.type) && <p className="text-[13px] text-muted">{tr('Nginx passes visitors straight to your app, so there is no web server to choose. Apache and Caddy are for PHP and static websites.')}</p>}

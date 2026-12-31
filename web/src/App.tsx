@@ -12,6 +12,8 @@ import Dashboard from './pages/Dashboard'
 // Secondary pages are split into their own chunks to keep the first load small.
 const Websites = lazy(() => import('./pages/Websites'))
 const SiteDetail = lazy(() => import('./pages/SiteDetail'))
+const WordPress = lazy(() => import('./pages/WordPress'))
+const WordPressSite = lazy(() => import('./pages/WordPressSite'))
 const Databases = lazy(() => import('./pages/Databases'))
 const Ftp = lazy(() => import('./pages/Ftp'))
 const Mail = lazy(() => import('./pages/Mail'))
@@ -69,6 +71,8 @@ export default function App() {
                   <Route index element={<Dashboard />} />
                   <Route path="websites" element={<Websites />} />
                   <Route path="websites/:id" element={<SiteDetail />} />
+                  <Route path="wordpress" element={<RequirePerm perm="sites.manage"><WordPress /></RequirePerm>} />
+                  <Route path="wordpress/:id" element={<RequirePerm perm="sites.manage"><WordPressSite /></RequirePerm>} />
                   <Route path="databases" element={<Databases />} />
                   <Route path="ftp" element={<Ftp />} />
                   <Route path="mail" element={<RequirePerm perm="mail.manage"><Mail /></RequirePerm>} />
