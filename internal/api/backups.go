@@ -592,7 +592,10 @@ func (s *Server) backupDone(ctx context.Context, j *store.Job, res protocol.JobR
 		return
 	}
 	if j.Action == spec.ActionFullRestore {
-		s.fullRestoreDone(ctx, res.Data)
+		if err := s.fullRestoreDone(ctx, res.Data); err != nil {
+			slog.Error("full restore: no report from the agent", "job", j.ID, "too_large", res.DataLost, "err", err)
+			s.noteRestoreIncomplete(ctx)
+		}
 	}
 }
 

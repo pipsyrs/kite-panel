@@ -111,7 +111,7 @@ func (s *Server) cleanDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		return
 	}
 	st.Running, st.FinishedAt = false, time.Now().Unix()
-	if res.OK {
+	if res.OK && !res.DataLost {
 		var items []spec.CleanItem
 		_ = json.Unmarshal(res.Data, &items)
 		st.Items = items

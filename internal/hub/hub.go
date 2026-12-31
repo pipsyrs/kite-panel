@@ -426,6 +426,9 @@ func (h *Hub) ServeAgent(ctx context.Context, conn *websocket.Conn, serverID str
 // and a repair the log tails of failed services: well over a few KB. Below the read limit.
 const maxJobData = 6 << 20
 
+// dataLost tells the user why a finished job's changes may not show in the panel.
+const dataLost = "done on the server, but the report was too large for the panel: some changes may not show here"
+
 func (h *Hub) handleAgent(ctx context.Context, a *agentConn, ip string, env protocol.Envelope) {
 	id := a.serverID
 	switch env.Type {
@@ -503,13 +506,18 @@ func (h *Hub) handleAgent(ctx context.Context, a *agentConn, ip string, env prot
 		j.Output = ""
 		h.Broadcast(JobEvent("job.state", j, j))
 	case protocol.TypeJobResult:
+		// The connection may end meanwhile: a finished job must still settle its records.
+		ctx := context.WithoutCancel(ctx)
 		var r protocol.JobResult
 		if h.activeJob(ctx, env.ID, id) == nil || json.Unmarshal(env.Data, &r) != nil {
 			return
 		}
 		if len(r.Data) > maxJobData {
 			slog.Warn("job result dropped: too large", "job", env.ID, "bytes", len(r.Data))
-			r.Data = nil
+			r.Data, r.DataLost = nil, true
+		}
+		if r.DataLost && r.OK {
+			r.Error = strings.TrimSuffix(dataLost+"; "+r.Error, "; ")
 		}
 		if strings.HasPrefix(r.Error, protocol.UnknownAction) {
 			r.Error = oldAgent
@@ -763,6 +771,7 @@ func (h *Hub) failLostJobs(ctx context.Context, a *agentConn, running []string) 
 // except those keep wants to go on (it gets the connection the job was sent on, if known).
 // It settles the records that wait for them (a database "deleting", a website "pending").
 func (h *Hub) failJobs(ctx context.Context, serverID string, t int64, msg string, keep func(id string, on *agentConn) bool) {
+	ctx = context.WithoutCancel(ctx) // a job marked as failed must also settle its records
 	open, err := h.store.OpenJobs(ctx, serverID)
 	if err != nil {
 		return

@@ -240,6 +240,61 @@ func TestLargeJobResultIsKept(t *testing.T) {
 	}
 }
 
+// A result that is dropped for its size must not look like a complete success.
+func TestTooLargeJobResultIsReported(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	sv := &store.Server{Name: "a"}
+	_ = st.CreateServer(ctx, sv)
+	j := &store.Job{ServerID: sv.ID, Action: "backup.full_restore", Params: "{}"}
+	_ = st.CreateJob(ctx, j)
+	h := New(st)
+	var got protocol.JobResult
+	h.OnJobDone = func(_ context.Context, _ *store.Job, r protocol.JobResult) { got = r }
+	data, _ := json.Marshal(strings.Repeat("x", maxJobData))
+	raw, _ := json.Marshal(protocol.JobResult{OK: true, Error: "part missed", Data: data})
+	h.handleAgent(ctx, &agentConn{serverID: sv.ID}, "", protocol.Envelope{Type: protocol.TypeJobResult, ID: j.ID, Data: raw})
+	if !got.OK || !got.DataLost || got.Data != nil {
+		t.Fatalf("ok %v, lost %v, %d bytes", got.OK, got.DataLost, len(got.Data))
+	}
+	if r, _ := st.JobByID(ctx, j.ID); r.Status != store.JobSuccess || r.Error != dataLost+"; part missed" {
+		t.Fatalf("%s: %q", r.Status, r.Error)
+	}
+}
+
+// The connection may end while a result is handled: the job and its records are settled anyway.
+func TestResultSurvivesTheConnection(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	bg := context.Background()
+	sv := &store.Server{Name: "a"}
+	_ = st.CreateServer(bg, sv)
+	j := &store.Job{ServerID: sv.ID, Action: "site.apply", Params: "{}"}
+	_ = st.CreateJob(bg, j)
+	h := New(st)
+	calls := 0
+	h.OnJobDone = func(ctx context.Context, _ *store.Job, _ protocol.JobResult) {
+		calls++
+		if ctx.Err() != nil {
+			t.Error("the records are settled with an ended context")
+		}
+	}
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	raw, _ := json.Marshal(protocol.JobResult{OK: true})
+	h.handleAgent(ctx, &agentConn{serverID: sv.ID}, "", protocol.Envelope{Type: protocol.TypeJobResult, ID: j.ID, Data: raw})
+	if r, _ := st.JobByID(bg, j.ID); calls != 1 || r.Status != store.JobSuccess {
+		t.Fatalf("%d calls, status %s", calls, r.Status)
+	}
+}
+
 // A message the agent cannot read would end its connection and every running job.
 func TestTooLargeMessageIsRefused(t *testing.T) {
 	h := New(nil)

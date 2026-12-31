@@ -20,6 +20,7 @@ import (
 
 	"github.com/kitepanel/kitepanel/internal/protocol"
 	"github.com/kitepanel/kitepanel/internal/spec"
+	"github.com/kitepanel/kitepanel/internal/store"
 )
 
 // WAF settings live in the settings table as one JSON document; every change re-renders
@@ -777,8 +778,33 @@ func (s *Server) syncWAF(ctx context.Context, w *wafSettings) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	_, err = s.queueJob(ctx, nil, nil, spec.ActionWAF, "Sync WAF", "", spec.WAFJob{Op: "sync", Config: c})
+	_, err = s.queueJobMeta(ctx, nil, nil, spec.ActionWAF, "Sync WAF", "", spec.WAFJob{Op: "sync", Config: c},
+		map[string]any{syncedMeta: s.syncVersion(ctx)})
 	return err
+}
+
+// syncedMeta is the job param with the panel and agent version an automatic sync was made for.
+const syncedMeta = "synced"
+
+func (s *Server) syncVersion(ctx context.Context) string {
+	return s.version + "/" + s.localAgentVersion(ctx)
+}
+
+// syncDone records an automatic sync as done for its version; a failed one runs again when the
+// agent next connects. Other jobs change nothing.
+func (s *Server) syncDone(ctx context.Context, key string, j *store.Job, res protocol.JobResult) {
+	var p struct {
+		Synced string `json:"synced"`
+	}
+	if json.Unmarshal([]byte(j.Params), &p) != nil || p.Synced == "" {
+		return
+	}
+	if !res.OK {
+		p.Synced = ""
+	}
+	if err := s.store.SetSettings(ctx, map[string]string{key: p.Synced}); err != nil {
+		slog.Error("record sync", "key", key, "err", err)
+	}
 }
 
 // forgetWAFSite drops a deleted website's WAF settings and re-syncs, so its shared maps
@@ -809,15 +835,17 @@ func (s *Server) resyncWAF(ctx context.Context) {
 	wafMu.Lock()
 	defer wafMu.Unlock()
 	kv, err := s.store.Settings(ctx)
-	version := s.version + "/" + s.localAgentVersion(ctx)
+	version := s.syncVersion(ctx)
 	if err != nil || kv[wafSyncedKey] == version {
 		return
 	}
 	if kv[wafSettingKey] != "" {
-		w, err := s.loadWAF(ctx)
-		if err != nil || s.syncWAF(ctx, w) != nil {
-			return
+		if w, err := s.loadWAF(ctx); err == nil {
+			if err := s.syncWAF(ctx, w); err != nil {
+				slog.Warn("waf sync deferred", "err", err)
+			}
 		}
+		return // marked by syncDone once the agent has done it
 	}
 	_ = s.store.SetSettings(ctx, map[string]string{wafSyncedKey: version})
 }
