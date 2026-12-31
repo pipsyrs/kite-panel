@@ -9,6 +9,25 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.42.0] - 2026-12-31
+
+### Added
+- **Website backups that hold everything**: tick what goes with the files (its databases, settings, SSL certificate, Docker volumes) and it is kept in one file. A restore brings it all back, also after the website was deleted.
+- **Restore what was deleted**: a deleted database is made again with the login it had, so the website that uses it works right away. A deleted website is made again too. The panel keeps the login of a deleted database, encrypted, for a year.
+
+### Changed
+- **Upload backup** asks only for the file. The panel finds out what it is a backup of and lists it, ready to restore.
+- **Back up now** and new schedules have three choices: Full, Website and Panel data. Databases are backed up with their website; existing database schedules keep running.
+- The default error pages of websites no longer have a button. Websites that use them get the new pages with the update.
+
+### Fixed
+- On Ubuntu 24.04, a new SFTP login was refused until the SSH server restarted.
+- A website or database could stay "pending" or "deleting" when the connection to the server agent ended at the moment its task finished.
+- A failed certificate request marked a broken website as active.
+- The WAF and the database tools were not updated again after an update when the first try failed. They are now retried when the agent reconnects.
+- A database password reset that was cut off left the panel with the old password while the server might have the new one. The reset now runs again when the agent reconnects.
+- A full restore whose report was too large looked complete although restored websites and databases could be missing from the panel. It now says so and sends an alert.
+
 ## [0.41.0] - 2026-12-24
 
 ### Added
@@ -18,13 +37,6 @@ The single source of the version number is the `VERSION` file.
 
 ### Changed
 - The address for claude.ai is managed in the Claude dialog only and no longer appears under Websites. An address set up with 0.40.0 moves there by itself; a website you already had stays listed.
-
-### Fixed
-- A website or database could stay "pending" or "deleting" when the connection to the server agent ended at the moment its task finished.
-- A failed certificate request marked a broken website as active.
-- The WAF and the database tools were not updated again after an update when the first try failed. They are now retried when the agent reconnects.
-- A database password reset that was cut off left the panel with the old password while the server might have the new one. The reset now runs again when the agent reconnects.
-- A full restore whose report was too large looked complete although restored websites and databases could be missing from the panel. It now says so and sends an alert.
 
 ## [0.40.0] - 2026-12-24
 
