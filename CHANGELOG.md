@@ -9,6 +9,18 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.44.0] - 2026-12-31
+
+### Added
+- **WP Toolkit → Other servers**: manage WordPress websites that run on another server. The list shows the WordPress, PHP and connector version, waiting updates and when each was added.
+- **Two ways to connect** such a website: install the KitePanel Connector plugin and paste its connection code, or let the panel sign in once and install the plugin. The panel does not keep the password.
+- For connected websites: **Log in** with one click, update WordPress, plugins and themes, install, turn on and off and delete them. A plugin that stops WordPress from loading is turned off again. These websites are not backed up from here; the panel says so before an update.
+- **Disconnect** takes a website off the list. The website itself stays as it is.
+- **Import from cPanel** (Backups): copy websites with their files and MySQL databases straight from a cPanel server over SSH, as root for every account or as one cPanel user. The panel finds which database belongs to which website, points WordPress and Laravel at the new one, and lists what you set up again by hand. Nothing is changed on the cPanel server.
+
+### Security
+- Requests to a connected website are signed with a key only your panel has, work once and for a few minutes. They need HTTPS and never go to addresses inside the server's own network.
+
 ## [0.43.0] - 2026-12-31
 
 ### Added

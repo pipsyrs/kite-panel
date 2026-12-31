@@ -67,6 +67,20 @@ ada di panel, tidak ada yang diubah. Backup ini tetap ada di **Backup** sampai A
 **WordPress tidak bisa dibuka setelah perubahan?** Buka website itu di WP Toolkit. Di sana disebutkan plugin atau tema
 yang merusaknya, dan Anda bisa mematikannya dari situ.
 
+### WordPress di server lain
+
+**WP Toolkit → Server lain** mengelola website yang tidak berjalan di server ini. Website harus memakai HTTPS. Pilih
+**Hubungkan website**:
+
+- **Kode koneksi**: unduh plugin dari sana, pasang dan aktifkan di WordPress, buka **Pengaturan → KitePanel**, buat kode,
+  lalu tempel di panel. Kode berlaku sekali, selama 30 menit.
+- **Masuk**: isi login administrator. Panel masuk sekali, memasang plugin, lalu melupakan passwordnya. Jika memakai
+  verifikasi dua langkah, captcha, atau plugin keamanan, gunakan kode koneksi.
+
+Setelah itu Anda bisa masuk, memperbarui, serta mengelola plugin dan tema seperti website sendiri. **Tidak ada backup
+sebelum perubahan**, karena filenya di server lain: buat dulu di sana. **Putuskan** hanya mengeluarkan website dari daftar.
+Koneksi juga bisa diakhiri dari WordPress, di **Pengaturan → KitePanel**.
+
 ## SSL (HTTPS)
 
 Buka website, pilih **SSL**, lalu minta sertifikatnya. Gratis (Let's Encrypt) dan diperpanjang otomatis.
@@ -118,6 +132,19 @@ Di aplikasi email: IMAP port 993 dan SMTP port 465, keduanya SSL/TLS. Username-n
   dibuat lagi dengan login lamanya, jadi langsung jalan tanpa pengaturan manual.
 - **Unggah backup** hanya meminta filenya: backup KitePanel atau Plesk, file website dari hosting lain (`.tar.gz`, `.zip`), atau
   dump database (`.sql`, `.sql.gz`, `.dump`). Panel mengenali isinya sendiri; lalu pilih **Pulihkan** di daftar.
+
+### Pindah dari cPanel
+
+**Backup → Impor dari cPanel** menyalin website langsung dari server cPanel lewat SSH.
+
+1. Isi alamat server dan login SSH: `root` untuk semua akun, atau satu nama pengguna cPanel.
+2. Cocokkan host key yang ditampilkan panel dengan yang ada di server Anda, lalu hubungkan.
+3. Pilih akunnya, centang website, lalu pilih **Impor**.
+
+Setiap website menjadi website baru di sini, lengkap dengan file dan database MySQL. WordPress dan Laravel diarahkan ke
+database baru; untuk aplikasi lain, ubah sendiri login database di konfigurasinya. Tidak ada yang diubah di server cPanel,
+jadi Anda bisa memeriksa semuanya di sini sebelum memindahkan DNS domain. Email, DNS, cron job, akun FTP, dan database
+PostgreSQL ditampilkan tetapi tidak disalin. Loginnya tidak disimpan.
 
 Backup yang belum pernah dipulihkan belum tentu berfungsi. Coba sekali pada salinan website.
 

@@ -106,9 +106,9 @@
 ## Done - v0.43
 - **WP Toolkit** for the WordPress websites on the server: sign-in, updates with a backup first, plugins and themes, sets, data copy, statistics
 
-## Planned - WP Toolkit
-- Remote websites: WordPress on other servers through a connector plugin (v0.44)
-- Migration from cPanel over SSH (v0.45)
+## Done - v0.44
+- **WP Toolkit** for WordPress on other servers, through a connector plugin
+- **Migration from cPanel** over SSH: websites with their files and MySQL databases
 
 ## Planned - v1.0
 See [V1-PLAN.md](V1-PLAN.md).

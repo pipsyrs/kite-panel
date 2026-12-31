@@ -64,6 +64,19 @@ is not in the panel, nothing is changed. These backups stay under **Backups** un
 **WordPress does not load after a change?** Open the website in WP Toolkit. It names the plugin or theme that breaks it,
 and you can turn it off there.
 
+### WordPress on other servers
+
+**WP Toolkit → Other servers** manages websites that do not run on this server. They need HTTPS. Choose **Connect website**:
+
+- **Connection code**: download the plugin there, install and activate it in WordPress, open **Settings → KitePanel**,
+  create a code and paste it in the panel. The code works once, for 30 minutes.
+- **Sign in**: enter an administrator's login. The panel signs in once, installs the plugin and forgets the password. With
+  two-step sign-in, a captcha or a security plugin, use the connection code.
+
+You can then log in, update, and manage plugins and themes as with your own websites. **No backup is made before a
+change**, because the files are on another server: make one there first. **Disconnect** only takes the website off the list.
+You can also end the connection in WordPress, under **Settings → KitePanel**.
+
 ## SSL (HTTPS)
 
 Open the website, **SSL**, and request the certificate. It is free (Let's Encrypt) and renews itself.
@@ -115,6 +128,19 @@ In a mail program: IMAP port 993 and SMTP port 465, both with SSL/TLS. The usern
   again with its old login, so it works without setting anything up.
 - **Upload backup** asks only for the file: a KitePanel or Plesk backup, website files of another host (`.tar.gz`, `.zip`) or a
   database dump (`.sql`, `.sql.gz`, `.dump`). The panel finds out what it is; then choose **Restore** in the list.
+
+### Moving from cPanel
+
+**Backups → Import from cPanel** copies websites straight from a cPanel server over SSH.
+
+1. Enter the server address and an SSH login: `root` for every account, or one cPanel user name.
+2. Compare the host key the panel shows with the one on your server, then connect.
+3. Choose the account, tick the websites and choose **Import**.
+
+Each website becomes a new one here, with its files and MySQL databases. WordPress and Laravel are pointed at the new
+database; for other applications change the database login in their configuration yourself. Nothing is changed on the
+cPanel server, so you can check everything here before you move the domain's DNS. Mail, DNS, cron jobs, FTP accounts and
+PostgreSQL databases are listed but not copied. The login is not saved.
 
 A backup you never restored is a guess. Try it once with a copy of a website.
 
