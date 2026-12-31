@@ -11,6 +11,7 @@ $kp_done = false;
 register_shutdown_function(function () {
     if (!$GLOBALS['kp_done']) { fwrite(STDERR, "WordPress stopped before the task was done\n"); exit(1); }
 });
+function kp_env($n) { return getenv($n); }
 function kp_fail($m) { $GLOBALS['kp_done'] = true; fwrite(STDERR, trim(kp_text($m)) . "\n"); exit(1); }
 function kp_text($m) { return html_entity_decode(strip_tags((string) $m), ENT_QUOTES, 'UTF-8'); }
 function kp_done($x = null) {
@@ -30,45 +31,6 @@ if (!chdir(getenv('KP_DIR'))) kp_fail('the WordPress folder cannot be opened');
 require './wp-load.php';
 if (getenv('KP_SAFE')) wp_installing(false);
 require_once ABSPATH . 'wp-admin/includes/admin.php';
-`
-
-const wpInfoPHP = `
-if (getenv('KP_REFRESH') || getenv('KP_FLUSH')) wp_cache_flush();
-if (getenv('KP_REFRESH')) {
-    wp_clean_update_cache();
-    wp_version_check(array(), true);
-    wp_update_plugins();
-    wp_update_themes();
-}
-function kp_new($r, &$i) {
-    $r = (array) $r;
-    if (empty($r['new_version'])) return;
-    $i['new'] = (string) $r['new_version'];
-    if (!empty($r['requires_php']) && !is_php_version_compatible($r['requires_php'])) $i['needs_php'] = (string) $r['requires_php'];
-}
-global $wpdb;
-$out = array('url' => get_option('siteurl'), 'title' => kp_text(get_option('blogname')), 'prefix' => $wpdb->base_prefix, 'db' => DB_NAME,
-    'multisite' => is_multisite(), 'plugins' => array(), 'themes' => array(), 'admins' => array(), 'tables' => array());
-$core = get_core_updates();
-if ($core && isset($core[0]->response) && $core[0]->response === 'upgrade') $out['new'] = (string) $core[0]->version;
-$up = get_site_transient('update_plugins');
-foreach (get_plugins() as $f => $p) {
-    $i = array('name' => $f, 'title' => kp_text($p['Name']), 'version' => (string) $p['Version'], 'active' => is_plugin_active($f));
-    if (isset($up->response[$f])) kp_new($up->response[$f], $i);
-    $out['plugins'][] = $i;
-}
-$up = get_site_transient('update_themes');
-foreach (wp_get_themes() as $f => $t) {
-    $i = array('name' => (string) $f, 'title' => kp_text($t->get('Name')), 'version' => (string) $t->get('Version'),
-        'active' => get_stylesheet() === (string) $f, 'parent' => get_template() === (string) $f && get_stylesheet() !== (string) $f);
-    if (isset($up->response[$f])) kp_new($up->response[$f], $i);
-    $out['themes'][] = $i;
-}
-foreach (get_users(array('role' => 'administrator', 'number' => 50, 'orderby' => 'ID', 'fields' => array('ID', 'user_login'))) as $u)
-    $out['admins'][] = array('id' => (int) $u->ID, 'login' => $u->user_login);
-foreach ((array) $wpdb->get_results("SHOW TABLE STATUS LIKE '" . esc_sql($wpdb->esc_like($wpdb->base_prefix)) . "%'", ARRAY_A) as $t)
-    if (!empty($t['Engine'])) $out['tables'][] = array('name' => substr($t['Name'], strlen($wpdb->base_prefix)), 'rows' => (int) $t['Rows'], 'bytes' => (int) $t['Data_length'] + (int) $t['Index_length']);
-kp_done($out);
 `
 
 // wpAdminPHP picks the administrator: the one asked for, or the first.
@@ -112,101 +74,6 @@ if ($ok) {
 http_response_code(403);
 header('Content-Type: text/plain; charset=utf-8');
 echo "This link has expired. Open WordPress again from the panel.\n";
-`
-
-// wpOpPHP does one change the way WordPress's own plugin and theme pages do.
-const wpOpPHP = `
-require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
-require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
-$do = getenv('KP_DO'); $kind = getenv('KP_KIND'); $name = getenv('KP_NAME');
-function kp_check($r) { if (is_wp_error($r)) kp_fail($r->get_error_message()); return $r; }
-function kp_skin($skin, $r) {
-    foreach ($skin->get_upgrade_messages() as $m) { $m = trim(kp_text($m)); if ($m !== '') echo $m . "\n"; }
-    kp_check($r);
-    if ($skin instanceof WP_Ajax_Upgrader_Skin && $skin->get_errors()->has_errors()) kp_fail($skin->get_error_messages());
-    if (!$r) kp_fail('WordPress could not write the files');
-}
-function kp_plugin_on($f) {
-    if (is_plugin_active($f)) { echo "already active\n"; return; }
-    kp_check(activate_plugin($f, '', is_multisite()));
-    echo "activated\n";
-}
-function kp_theme_on($n) {
-    $t = wp_get_theme($n);
-    if (!$t->exists() || $t->errors()) kp_fail('this theme is missing or damaged');
-    kp_check(validate_theme_requirements($n));
-    if (is_multisite()) WP_Theme::network_enable_theme($n);
-    switch_theme($n);
-    echo "activated\n";
-}
-function kp_plugin_file($slug) {
-    foreach (get_plugins() as $f => $_) if (dirname($f) === $slug || $f === $slug . '.php') return $f;
-    return '';
-}
-if ($kind === 'core') {
-    wp_version_check(array(), true);
-    $u = get_core_updates();
-    if (!$u || $u[0]->response !== 'upgrade') { echo "WordPress is already the newest version\n"; kp_done(); return; }
-    echo "Downloading and installing WordPress " . $u[0]->version . ". This can take a few minutes.\n";
-    $skin = new Automatic_Upgrader_Skin();
-    kp_skin($skin, (new Core_Upgrader($skin))->upgrade($u[0]));
-} elseif ($do === 'update') {
-    if ($kind === 'plugin') { wp_update_plugins(); $list = get_site_transient('update_plugins'); }
-    else { wp_update_themes(); $list = get_site_transient('update_themes'); }
-    if (empty($list->response[$name])) { echo "already the newest version\n"; kp_done(); return; }
-    $skin = new WP_Ajax_Upgrader_Skin();
-    $up = $kind === 'plugin' ? new Plugin_Upgrader($skin) : new Theme_Upgrader($skin);
-    $r = $up->bulk_upgrade(array($name));
-    if (is_wp_error($skin->result)) kp_check($skin->result);
-    kp_skin($skin, is_array($r) ? (isset($r[$name]) ? $r[$name] : false) : $r);
-} elseif ($do === 'install') {
-    $have = $kind === 'plugin' ? kp_plugin_file($name) : (wp_get_theme($name)->exists() ? $name : '');
-    if ($have) {
-        echo "already installed\n";
-    } else {
-        $api = $kind === 'plugin' ? plugins_api('plugin_information', array('slug' => $name, 'fields' => array('sections' => false)))
-            : themes_api('theme_information', array('slug' => $name, 'fields' => array('sections' => false)));
-        kp_check($api);
-        if (empty($api->download_link) || strpos($api->download_link, 'https://downloads.wordpress.org/') !== 0) kp_fail('wordpress.org has no download for this');
-        $skin = new WP_Ajax_Upgrader_Skin();
-        $up = $kind === 'plugin' ? new Plugin_Upgrader($skin) : new Theme_Upgrader($skin);
-        $r = $up->install($api->download_link);
-        if (is_wp_error($skin->result)) kp_check($skin->result);
-        kp_skin($skin, $r);
-        $have = $kind === 'plugin' ? $up->plugin_info() : $name;
-        wp_clean_plugins_cache(false);
-        wp_clean_themes_cache(false);
-    }
-    if (getenv('KP_ACTIVATE')) $kind === 'plugin' ? kp_plugin_on($have) : kp_theme_on($have);
-} elseif ($kind === 'plugin') {
-    $all = get_plugins();
-    if (!isset($all[$name])) kp_fail('this plugin is not installed');
-    if ($do === 'activate') kp_plugin_on($name);
-    else {
-        if (is_plugin_active($name)) { deactivate_plugins($name); echo "deactivated\n"; }
-        if ($do === 'delete') {
-            if (!kp_check(delete_plugins(array($name)))) kp_fail('WordPress could not delete the files');
-            echo "deleted\n";
-        }
-    }
-} else {
-    if (!wp_get_theme($name)->exists()) kp_fail('this theme is not installed');
-    if ($do === 'activate') kp_theme_on($name);
-    else {
-        if (get_stylesheet() === $name || get_template() === $name) kp_fail('this theme is in use: activate another one first');
-        if (!kp_check(delete_theme($name))) kp_fail('WordPress could not delete the files');
-        echo "deleted\n";
-    }
-}
-kp_done();
-`
-
-// wpDatabasePHP brings the tables to the version of the files.
-const wpDatabasePHP = `
-require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-global $wp_db_version;
-if ((int) get_option('db_version') !== (int) $wp_db_version) { wp_upgrade(); echo "database updated\n"; }
-kp_done();
 `
 
 const wpPathsPHP = `

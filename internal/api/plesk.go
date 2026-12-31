@@ -64,16 +64,14 @@ func (s *Server) scanPlesk(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"scanning": rep.Scanning}
 	if rep.Scan != nil {
-		sites, err := s.store.ListSites(r.Context(), nil)
+		names := []string{}
+		for _, d := range rep.Scan.Domains {
+			names = append(names, d.Name)
+		}
+		taken, err := s.existingSites(r.Context(), names)
 		if err != nil {
 			internalErr(w, r, err)
 			return
-		}
-		taken := []string{}
-		for _, d := range rep.Scan.Domains {
-			if slices.ContainsFunc(sites, func(x *store.Site) bool { return x.Domain == d.Name || slices.Contains(x.Aliases, d.Name) }) {
-				taken = append(taken, d.Name)
-			}
 		}
 		out["scan"], out["existing"] = rep.Scan, taken
 	}
@@ -174,20 +172,44 @@ func (s *Server) importPlesk(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) importPleskDomain(r *http.Request, sv *store.Server, file string, d spec.PleskDomain, php string, ssl, withDB bool, taken map[string]bool) (pleskResult, error) {
+	in := siteImport{Domain: d.Name, WWWRoot: d.WWWRoot, PHP: php, From: "Plesk", SSL: ssl}
+	if withDB {
+		for _, db := range d.Databases {
+			in.Databases = append(in.Databases, spec.Database{Engine: db.Engine, Name: db.Name, User: db.User})
+		}
+	}
+	return s.importSite(r, sv, in, taken, func(site spec.Site, dbs []spec.CloneDB) (string, any, error) {
+		job := spec.PleskImport{File: file, Domain: d.Name, Site: site, SSL: ssl, Databases: dbs}
+		return spec.ActionPleskImport, &job, job.Validate()
+	})
+}
+
+// siteImport is a website of another server that becomes one here.
+type siteImport struct {
+	Domain    string
+	WWWRoot   string
+	PHP       string // "": static
+	From      string // Plesk | cPanel
+	SSL       bool
+	Databases []spec.Database // as named there
+}
+
+// importSite records the website and its databases and queues the job build makes.
+func (s *Server) importSite(r *http.Request, sv *store.Server, in siteImport, taken map[string]bool, build func(spec.Site, []spec.CloneDB) (string, any, error)) (pleskResult, error) {
 	ctx := r.Context()
-	res := pleskResult{Domain: d.Name}
-	if ssl && !hasApp(sv, "certbot", "") {
+	res := pleskResult{Domain: in.Domain}
+	if in.SSL && !hasApp(sv, "certbot", "") {
 		return res, errors.New("SSL needs Certbot: install it from the App Store (Security) first")
 	}
-	if withDB && len(d.Databases) > 0 && !canInstall(r) {
+	if len(in.Databases) > 0 && !canInstall(r) {
 		return res, errors.New("you may not create databases")
 	}
 	typ := "php"
-	if php == "" {
+	if in.PHP == "" {
 		typ = "static"
 	}
-	x := &store.Site{Domain: d.Name, Aliases: []string{}, Type: typ, PHPVersion: php, Enabled: true, UploadMB: 64,
-		Note: "Imported from Plesk", DocRoot: cmp.Or(d.WWWRoot, "."), Flat: true, WebServer: spec.WebNginx}
+	x := &store.Site{Domain: in.Domain, Aliases: []string{}, Type: typ, PHPVersion: in.PHP, Enabled: true, UploadMB: 64,
+		Note: "Imported from " + in.From, DocRoot: cmp.Or(in.WWWRoot, "."), Flat: true, WebServer: spec.WebNginx}
 	if code, err := s.checkSite(ctx, x); err != nil {
 		if code == 500 {
 			return res, errors.New("could not check the website")
@@ -206,42 +228,56 @@ func (s *Server) importPleskDomain(r *http.Request, sv *store.Server, file strin
 		_ = s.store.DeleteSite(context.WithoutCancel(ctx), x.ID)
 		return res, err
 	}
-	job := spec.PleskImport{File: file, Domain: d.Name, Site: siteSpec(x), SSL: ssl}
-	if withDB {
-		for _, db := range d.Databases {
-			if len(job.Databases) == spec.MaxCloneDatabases {
-				break
-			}
-			if !slices.ContainsFunc(sv.Apps, func(a store.InstalledApp) bool { return dbAppEngine[a.ID] == db.Engine }) {
-				continue // its engine is not installed: reported in the scan
-			}
-			to := spec.Database{Engine: db.Engine, Name: uniqueIdent(db.Name, taken), Password: randomPassword()}
-			taken[to.Name] = true
-			to.User = to.Name
-			if !taken[spec.DBIdent(db.User)] && db.User != "" && spec.DBIdent(db.User) != "" {
-				to.User = spec.DBIdent(db.User)
-				taken[to.User] = true
-			}
-			rec := &store.Database{Engine: to.Engine, Name: to.Name, Username: to.User, SiteID: &x.ID}
-			if err := s.store.CreateDatabase(ctx, rec); err != nil {
-				return fail(errors.New("could not record the database " + to.Name))
-			}
-			ids = append(ids, rec.ID)
-			if err := s.store.SetDatabasePasswordPending(ctx, rec.ID, s.sealer.Seal(to.Password)); err != nil {
-				return fail(err)
-			}
-			job.Databases = append(job.Databases, spec.CloneDB{From: spec.Database{Engine: db.Engine, Name: db.Name, User: db.User}, To: to, Port: dbPort(sv, db.Engine)})
+	var dbs []spec.CloneDB
+	for _, db := range in.Databases {
+		if len(dbs) == spec.MaxCloneDatabases {
+			break
 		}
+		if !slices.ContainsFunc(sv.Apps, func(a store.InstalledApp) bool { return dbAppEngine[a.ID] == db.Engine }) {
+			continue // its engine is not installed: reported in the scan
+		}
+		to := spec.Database{Engine: db.Engine, Name: uniqueIdent(db.Name, taken), Password: randomPassword()}
+		taken[to.Name] = true
+		to.User = to.Name
+		if !taken[spec.DBIdent(db.User)] && db.User != "" && spec.DBIdent(db.User) != "" {
+			to.User = spec.DBIdent(db.User)
+			taken[to.User] = true
+		}
+		rec := &store.Database{Engine: to.Engine, Name: to.Name, Username: to.User, SiteID: &x.ID}
+		if err := s.store.CreateDatabase(ctx, rec); err != nil {
+			return fail(errors.New("could not record the database " + to.Name))
+		}
+		ids = append(ids, rec.ID)
+		if err := s.store.SetDatabasePasswordPending(ctx, rec.ID, s.sealer.Seal(to.Password)); err != nil {
+			return fail(err)
+		}
+		dbs = append(dbs, spec.CloneDB{From: db, To: to, Port: dbPort(sv, db.Engine)})
 	}
-	if err := job.Validate(); err != nil {
+	action, job, err := build(siteSpec(x), dbs)
+	if err != nil {
 		return fail(err)
 	}
-	j, err := s.queueJobMeta(ctx, actorID(r), &x.ID, spec.ActionPleskImport, "Import "+d.Name+" from Plesk", "", job, map[string]any{"databases": ids})
+	j, err := s.queueJobMeta(ctx, actorID(r), &x.ID, action, "Import "+in.Domain+" from "+in.From, "", job, map[string]any{"databases": ids})
 	if err != nil {
 		return fail(err)
 	}
 	res.SiteID, res.Job = x.ID, j
 	return res, nil
+}
+
+// existingSites are the names that are a website or an alias here already.
+func (s *Server) existingSites(ctx context.Context, names []string) ([]string, error) {
+	sites, err := s.store.ListSites(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	taken := []string{}
+	for _, n := range names {
+		if slices.ContainsFunc(sites, func(x *store.Site) bool { return x.Domain == n || slices.Contains(x.Aliases, n) }) {
+			taken = append(taken, n)
+		}
+	}
+	return taken, nil
 }
 
 // uniqueIdent is spec.DBIdent(name), numbered when it is taken.

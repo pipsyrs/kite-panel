@@ -11,6 +11,7 @@ import (
 const (
 	ActionWPChange = "wp.change"
 	ActionWPCopy   = "wp.copy"
+	ActionWPRemote = "wp.remote" // changes on another server; the panel runs it itself
 )
 
 const (

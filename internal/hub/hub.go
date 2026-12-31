@@ -116,6 +116,7 @@ type Hub struct {
 	pending map[string]chan protocol.Response
 	terms   map[string]*TermSink
 	sent    map[string]*agentConn // open jobs and the connection each was sent on
+	local   map[string]bool       // open jobs the panel runs itself
 	// OnJobDone runs after an agent reports a job result (used to update sites, databases…).
 	OnJobDone func(ctx context.Context, j *store.Job, res protocol.JobResult)
 	// OnWAFLive receives the number of requests the WAF just blocked (attack spike alerts).
@@ -129,7 +130,7 @@ type Hub struct {
 func New(s *store.Store) *Hub {
 	return &Hub{store: s, agents: map[string]*agentConn{}, clients: map[*Client]struct{}{},
 		latest: map[string]protocol.Metrics{}, recent: map[string][]protocol.Metrics{}, agg: map[string]*minuteAgg{},
-		pending: map[string]chan protocol.Response{}, terms: map[string]*TermSink{}, sent: map[string]*agentConn{}}
+		pending: map[string]chan protocol.Response{}, terms: map[string]*TermSink{}, sent: map[string]*agentConn{}, local: map[string]bool{}}
 }
 
 func (h *Hub) Online(id string) bool {
@@ -778,9 +779,9 @@ func (h *Hub) failJobs(ctx context.Context, serverID string, t int64, msg string
 	}
 	for _, j := range open {
 		h.mu.RLock()
-		on := h.sent[j.ID]
+		on, local := h.sent[j.ID], h.local[j.ID]
 		h.mu.RUnlock()
-		if keep(j.ID, on) || on == nil && j.CreatedAt >= t {
+		if local || keep(j.ID, on) || on == nil && j.CreatedAt >= t {
 			continue
 		}
 		h.forgetJob(j.ID)

@@ -799,7 +799,7 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		s.noteBackupIncomplete(ctx, backupLabel(j), res.Error)
 	}
 	switch j.Action {
-	case spec.ActionSiteInstall, spec.ActionSiteClone, spec.ActionPleskImport, spec.ActionRestore, spec.ActionSiteRestore:
+	case spec.ActionSiteInstall, spec.ActionSiteClone, spec.ActionPleskImport, spec.ActionCpanelImport, spec.ActionRestore, spec.ActionSiteRestore:
 		if siteID != "" {
 			_ = s.store.ForgetWPSite(ctx, siteID) // its WordPress may be another one now
 		}
@@ -818,7 +818,7 @@ func (s *Server) onJobDone(ctx context.Context, j *store.Job, res protocol.JobRe
 		}
 	case spec.ActionSiteInstall:
 		s.installDone(ctx, j, siteID, res)
-	case spec.ActionSiteClone, spec.ActionPleskImport:
+	case spec.ActionSiteClone, spec.ActionPleskImport, spec.ActionCpanelImport:
 		s.cloneDone(ctx, j, siteID, res)
 	case spec.ActionSiteSSL:
 		if m, ok := pendingCerts.LoadAndDelete(j.ID); ok && res.OK {

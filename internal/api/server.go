@@ -26,6 +26,7 @@ import (
 	"github.com/kitepanel/kitepanel/internal/spec"
 	"github.com/kitepanel/kitepanel/internal/store"
 	"github.com/kitepanel/kitepanel/internal/updater"
+	"github.com/kitepanel/kitepanel/internal/wpremote"
 )
 
 type Server struct {
@@ -67,7 +68,10 @@ type Server struct {
 	pwLost      map[string]bool // databases whose reset was cut off: repeated when the agent is back
 	wafHist     wafHistory
 	sec         secState
-	wp          wpCheckState
+	wp          checkQueue // websites of this server
+	wpRemote    checkQueue // connected WordPress websites
+	remotes     *wpremote.Client
+	cpanel      cpanelSessions
 	mcpCalls    mcpCalls
 	updating    atomic.Bool // a panel update is being installed
 	web         fs.FS
@@ -92,7 +96,7 @@ type Options struct {
 func New(o Options) *Server {
 	s := &Server{
 		cfg: o.Config, store: o.Store, hub: o.Hub, sealer: o.Sealer, version: o.Version,
-		fingerprint: o.Fingerprint, spkiPin: o.SPKIPin, web: o.Web, started: time.Now(),
+		fingerprint: o.Fingerprint, spkiPin: o.SPKIPin, web: o.Web, started: time.Now(), remotes: wpremote.New(nil),
 		updater:   updater.New(o.Config.UpdateRepo, o.Version),
 		loginIP:   auth.NewLimiter(10, 15*time.Minute, 15*time.Minute),
 		loginUser: auth.NewLimiter(8, 15*time.Minute, 15*time.Minute),
@@ -248,6 +252,10 @@ func (s *Server) Handler() http.Handler {
 	p("GET /api/plesk/{file}", auth.PermBackups, s.scanPlesk)
 	p("DELETE /api/plesk/{file}", auth.PermBackups, s.deletePlesk)
 	p("POST /api/plesk/{file}/import", auth.PermSitesCreate, s.importPlesk)
+	p("POST /api/cpanel", auth.PermSitesCreate, s.connectCpanel)
+	p("DELETE /api/cpanel/{session}", auth.PermSitesCreate, s.closeCpanel)
+	p("GET /api/cpanel/{session}/{account}", auth.PermSitesCreate, s.scanCpanel)
+	p("POST /api/cpanel/{session}/{account}/import", auth.PermSitesCreate, s.importCpanel)
 	p("POST /api/backups/delete", auth.PermBackups, s.deleteBackup)
 	p("GET /api/backups/panel/{file}", auth.PermBackups, s.requireSudo(s.downloadPanelBackup))
 	p("PUT /api/backups/schedules", auth.PermBackups, s.saveSchedule)
@@ -280,6 +288,15 @@ func (s *Server) Handler() http.Handler {
 	p("POST /api/wordpress/{id}/change", auth.PermSitesManage, s.changeWP)
 	p("POST /api/wordpress/{id}/login", auth.PermSitesManage, s.requireSudo(s.loginWP))
 	p("POST /api/wordpress/{id}/password", auth.PermSitesManage, s.requireSudo(s.passwordWP))
+	p("GET /api/wp-remotes", auth.PermSitesCreate, s.listRemotes)
+	p("POST /api/wp-remotes", auth.PermSitesCreate, s.addRemote)
+	p("GET /api/wp-remotes/plugin", auth.PermSitesCreate, s.connectorFile)
+	p("POST /api/wp-remotes/check", auth.PermSitesCreate, s.checkRemotes)
+	p("GET /api/wp-remotes/{id}", auth.PermSitesCreate, s.getRemote)
+	p("DELETE /api/wp-remotes/{id}", auth.PermSitesCreate, s.dropRemote)
+	p("POST /api/wp-remotes/{id}/check", auth.PermSitesCreate, s.checkRemote)
+	p("POST /api/wp-remotes/{id}/change", auth.PermSitesCreate, s.changeRemote)
+	p("POST /api/wp-remotes/{id}/login", auth.PermSitesCreate, s.requireSudo(s.loginRemote))
 
 	a("GET /api/databases", s.listDatabases)
 	p("GET /api/dbtools", auth.PermSitesManage, s.getDBTools) // holds the secret path

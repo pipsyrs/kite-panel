@@ -221,7 +221,7 @@ func (r *RPC) offsiteTest(ctx context.Context, req protocol.Request) (any, error
 		if r.DryRun {
 			return map[string]any{"host_key": "SHA256:" + strings.Repeat("0", 43)}, nil
 		}
-		fp, err := offsite.NewSFTP(sftpConfig(&rs)).HostKeyOf(ctx)
+		fp, err := offsite.HostKeyOf(ctx, sftpConfig(&rs))
 		if err != nil {
 			return nil, userErr(err.Error())
 		}

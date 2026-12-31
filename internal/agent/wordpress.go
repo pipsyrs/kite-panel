@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +23,7 @@ import (
 	"github.com/kitepanel/kitepanel/internal/protocol"
 	"github.com/kitepanel/kitepanel/internal/secure"
 	"github.com/kitepanel/kitepanel/internal/spec"
+	"github.com/kitepanel/kitepanel/internal/wpkit"
 )
 
 // WordPress is managed with its own functions, run by PHP as the website's user: what a website
@@ -169,55 +169,20 @@ func readWP(ctx context.Context, s spec.WPSite, env ...string) (*protocol.WPInfo
 	}
 	env = wpEnv(s, w.Dir, env...)
 	var i protocol.WPInfo
-	first := wpCall(ctx, s, wpBootPHP+wpInfoPHP, env, &i)
+	first := wpCall(ctx, s, wpBootPHP+wpkit.InfoPHP, env, &i)
 	if first != nil {
 		i = protocol.WPInfo{}
 		if ctx.Err() != nil {
 			return nil, first
 		}
-		if err := wpCall(ctx, s, wpBootPHP+wpInfoPHP, append(env, "KP_SAFE=1"), &i); err != nil {
+		if err := wpCall(ctx, s, wpBootPHP+wpkit.InfoPHP, append(env, "KP_SAFE=1"), &i); err != nil {
 			return nil, first
 		}
 		i.Broken = first.Error()
 	}
 	i.Dir, i.Version = w.Dir, w.Version
-	cleanWP(&i)
+	wpkit.Clean(&i)
 	return &i, nil
-}
-
-var wpPrefixRe = regexp.MustCompile(`^[A-Za-z0-9_]{0,40}$`)
-
-// cleanWP drops what is not in the form the panel works with.
-func cleanWP(i *protocol.WPInfo) {
-	version := func(v string) string {
-		if softVersionRe.MatchString(v) {
-			return v
-		}
-		return ""
-	}
-	i.New, i.Title, i.URL, i.DB = version(i.New), clipTo(i.Title, 200), clipTo(i.URL, 300), clipTo(i.DB, 64)
-	if u, err := url.Parse(i.URL); err != nil || u.Scheme != "http" && u.Scheme != "https" {
-		i.URL = ""
-	}
-	if !wpPrefixRe.MatchString(i.Prefix) {
-		i.Prefix = ""
-	}
-	items := func(l []protocol.WPItem, ok func(string) bool) []protocol.WPItem {
-		out := []protocol.WPItem{}
-		for _, x := range l[:min(len(l), 1000)] {
-			if ok(x.Name) {
-				x.Title, x.Version, x.New, x.NeedsPHP = clipTo(x.Title, 200), clipTo(x.Version, 40), version(x.New), version(x.NeedsPHP)
-				out = append(out, x)
-			}
-		}
-		return out
-	}
-	i.Plugins, i.Themes = items(i.Plugins, spec.ValidWPPlugin), items(i.Themes, spec.ValidWPFolder)
-	i.Admins = append([]protocol.WPAdmin{}, i.Admins[:min(len(i.Admins), 50)]...)
-	for n := range i.Admins {
-		i.Admins[n].Login = clipTo(i.Admins[n].Login, 60)
-	}
-	i.Tables = slices.DeleteFunc(append([]protocol.WPTable{}, i.Tables[:min(len(i.Tables), 2000)]...), func(t protocol.WPTable) bool { return !spec.ValidWPTable(t.Name) })
 }
 
 type wpReq struct {
@@ -406,9 +371,9 @@ func (e *Executor) wpChange(ctx context.Context, c spec.WPChange, res *protocol.
 			return ctx.Err()
 		}
 		e.beginStep(o.Title())
-		err := run(wpOpPHP, "KP_DO="+o.Do, "KP_KIND="+o.Kind, "KP_NAME="+o.Name, "KP_ACTIVATE="+map[bool]string{true: "1"}[o.Activate])
+		err := run(wpkit.OpPHP, "KP_DO="+o.Do, "KP_KIND="+o.Kind, "KP_NAME="+o.Name, "KP_ACTIVATE="+map[bool]string{true: "1"}[o.Activate])
 		if err == nil && o.Kind == "core" { // the new version finishes its own update
-			err = run(wpDatabasePHP)
+			err = run(wpkit.DatabasePHP)
 		}
 		if o.Do != "activate" && o.Do != "deactivate" {
 			refresh = "KP_REFRESH=1"

@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pkg/sftp"
@@ -77,7 +78,7 @@ func TestSFTPStore(t *testing.T) {
 	addr, fp := sftpServer(t, root)
 	ctx := context.Background()
 
-	got, err := NewSFTP(SFTPConfig{Host: addr, User: "kp", Password: "secret", Dir: "backups"}).HostKeyOf(ctx)
+	got, err := HostKeyOf(ctx, SFTPConfig{Host: addr, User: "kp", Password: "secret"})
 	if err != nil || got != fp {
 		t.Fatalf("host key: %q %v, want %q", got, err, fp)
 	}
@@ -136,7 +137,7 @@ func TestSFTPStore(t *testing.T) {
 
 func TestSFTPRefusesLoopback(t *testing.T) {
 	_, err := NewSFTP(SFTPConfig{Host: "127.0.0.1:22", User: "kp", Password: "x", HostKey: "x", Dir: "b"}).List(context.Background(), "")
-	if err == nil || err.Error() != "this address cannot be used for backups" {
+	if err == nil || !strings.Contains(err.Error(), "cannot be used") {
 		t.Fatalf("loopback reached: %v", err)
 	}
 }

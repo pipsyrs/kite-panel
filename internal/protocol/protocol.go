@@ -220,6 +220,7 @@ const (
 	ReqSiteDisk = "site.disk"   // last disk usage count per website and database (counted in the background)
 	ReqPMASSO   = "dbtools.sso" // one-time phpMyAdmin login for a database user
 	ReqPlesk    = "plesk"       // uploaded Plesk backups: list, scan, delete
+	ReqCpanel   = "cpanel"      // a cPanel server over SSH: host key, accounts, what one holds
 
 	ReqWPFind     = "wp.find"     // which websites hold a WordPress, read from their files
 	ReqWPInfo     = "wp.info"     // version, plugins, themes and updates of one WordPress
@@ -233,6 +234,8 @@ func RequestTime(kind string) time.Duration {
 	switch kind {
 	case ReqWPInfo, ReqWPLogin, ReqWPPassword, ReqSiteDaily: // these start PHP, ask wordpress.org or read a week of logs
 		return time.Minute
+	case ReqCpanel: // many websites on a busy server
+		return 2 * time.Minute
 	}
 	return 14 * time.Second
 }
