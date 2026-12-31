@@ -180,10 +180,11 @@ the container is `--privileged`, so use it only for local testing. More actions:
 <details>
 <summary><b>Make a release</b></summary>
 
-1. Once, create a signing key. Keep it secret and never commit it:
+1. Once, create a signing key. Keep it secret and never commit it (`.kite-panel/` is in `.gitignore`):
 
    ```bash
-   openssl genpkey -algorithm ed25519 -out release-key.pem
+   mkdir -p -m 700 .kite-panel
+   openssl genpkey -algorithm ed25519 -out .kite-panel/release-key.pem
    ```
 
 2. Update [`VERSION`](VERSION) and add a dated section to [`CHANGELOG.md`](CHANGELOG.md); a test checks that they match.
@@ -191,9 +192,9 @@ the container is `--privileged`, so use it only for local testing. More actions:
 3. Build and sign:
 
    ```bash
-   PUB=$(openssl pkey -in release-key.pem -pubout -outform DER | tail -c 32 | base64)
+   PUB=$(openssl pkey -in .kite-panel/release-key.pem -pubout -outform DER | tail -c 32 | base64)
    make release PUBKEY=$PUB
-   scripts/sign-release.sh release-key.pem dist/kitepanel_linux_*.tar.gz
+   scripts/sign-release.sh .kite-panel/release-key.pem dist/kitepanel_linux_*.tar.gz
    ```
 
 4. Create a GitHub release tagged `v<version>` and upload `dist/*.tar.gz`, `*.sig`, `*.sha256`
