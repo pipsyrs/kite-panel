@@ -57,14 +57,14 @@ then request the SSL certificate once the DNS change is live.
 | Area | What you get |
 |---|---|
 | **Websites** | PHP, WordPress and Laravel (installed in one step), static HTML, reverse proxy, and Node.js, Python or Go apps. Each has its own Linux user and logs. PHP and static sites can use Nginx, Apache (`.htaccess`) or Caddy. |
-| **WP Toolkit** | All WordPress websites in one list: sign-in with one click, updates with a backup first, plugins and themes, sets, copying data between websites, statistics |
+| **WP Toolkit** | All WordPress websites in one list: sign-in with one click, updates with a backup first, plugins and themes, sets, copying data between websites, statistics; also WordPress websites on other servers |
 | **Website settings** | Redirects, password protection, maintenance mode, error pages, PHP limits, Nginx snippets and config editor, traffic statistics, disk usage with an optional quota, copies for staging |
 | **Git deploy** | GitHub, GitLab, Gitea or any Git host, with a command after each pull and a webhook on push |
 | **SSL** | Let's Encrypt with automatic renewal, force HTTPS, HSTS, and wildcards through DNS (Cloudflare, DigitalOcean, Linode, DNSimple, NS1) |
 | **Databases** | MariaDB, MySQL and PostgreSQL, with phpMyAdmin (single sign-on) and pgAdmin in one click |
 | **Files and FTP** | File manager and editor, zip and tar.gz, SFTP and FTP/FTPS accounts locked to a website's folder |
 | **Mail** | Mailboxes with size limits, forwarders, catch-all, DKIM, a DNS check and Roundcube webmail |
-| **Backups** | Websites, databases, the panel or the whole server; manual or scheduled; full or partial restore; encrypted copies to S3-compatible storage or SFTP; import from Plesk |
+| **Backups** | Websites, databases, the panel or the whole server; manual or scheduled; full or partial restore; encrypted copies to S3-compatible storage or SFTP; import from Plesk and cPanel |
 | **Monitoring** | Live charts and zoomable history (load, CPU, memory, disk, network, swap), a dashboard overview you arrange yourself, uptime checks, processes, and alerts by email, Telegram or webhook |
 | **WAF** | Blocks SQL injection, XSS, path traversal, command execution, scanners, bad and fake bots; custom rules with several conditions, rules per country, traffic limits per address, IP/user agent/URL lists, automatic bans, CDN support, simulated attacks, attack map, monthly/yearly CSV and PDF reports |
 | **Security Center** | Security score with trend, hourly risk checks with one-click repair, malware scanner for the whole server with quarantine (ClamAV optional), known vulnerabilities of WordPress and Composer packages (opt-in) |
