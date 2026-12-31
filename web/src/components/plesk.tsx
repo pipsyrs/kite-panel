@@ -35,7 +35,7 @@ interface ScanReply {
   engines?: Record<string, boolean>
   php?: string
 }
-interface ImportResult {
+export interface ImportResult {
   domain: string
   site_id?: string
   error?: string
@@ -137,7 +137,7 @@ export function PleskTab() {
   )
 }
 
-const manualLabel: Record<string, string> = {
+export const manualLabel: Record<string, string> = {
   mailboxes: 'Mailboxes',
   dns_records: 'DNS records',
   ftp_accounts: 'FTP accounts',
@@ -148,6 +148,31 @@ const manualLabel: Record<string, string> = {
   domain_aliases: 'Domain aliases',
   protected_folders: 'Protected folders',
   mailing_lists: 'Mailing lists',
+  postgresql: 'PostgreSQL databases',
+}
+
+/** What became of each chosen domain. */
+export function ImportResults({ results, onOpen }: { results: ImportResult[]; onOpen: (id: string) => void }) {
+  const t = useT()
+  return (
+    <Card>
+      <CardHeader title={t('Import started')} />
+      <ul className="space-y-2 p-5 text-sm">
+        {results.map((r) => (
+          <li key={r.domain} className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{r.domain}</span>
+            {r.error ? (
+              <Badge tone="danger">{r.error}</Badge>
+            ) : (
+              <Button size="sm" variant="ghost" onClick={() => onOpen(r.site_id ?? '')}>
+                {t('Follow the import')}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
 }
 
 function PleskImport({ file, onBack }: { file: string; onBack: () => void }) {
@@ -210,23 +235,9 @@ function PleskImport({ file, onBack }: { file: string; onBack: () => void }) {
       ))}
       {!d.php && <div className="mb-3"><Alert tone="warn">{t('PHP is not installed: websites are imported as static websites. Install PHP from the App Store first for PHP applications.')}</Alert></div>}
       {results && (
-        <Card className="mb-4">
-          <CardHeader title={t('Import started')} />
-          <ul className="space-y-2 p-5 text-sm">
-            {results.map((r) => (
-              <li key={r.domain} className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{r.domain}</span>
-                {r.error ? (
-                  <Badge tone="danger">{r.error}</Badge>
-                ) : (
-                  <Button size="sm" variant="ghost" onClick={() => navigate(`/websites/${r.site_id}?tab=activity`)}>
-                    {t('Follow the import')}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <div className="mb-4">
+          <ImportResults results={results} onOpen={(id) => navigate(`/websites/${id}?tab=activity`)} />
+        </div>
       )}
       <Card>
         {domains.length === 0 ? (

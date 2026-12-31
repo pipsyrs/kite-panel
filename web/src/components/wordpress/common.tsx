@@ -9,7 +9,7 @@ import { Alert, Input, Loading, Segmented, useToast } from '../ui'
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 
 /** Opens wp-admin signed in, with an address that works once. */
-export function useWPLogin() {
+export function useWPLogin(base: '/wordpress' | '/wp-remotes' = '/wordpress') {
   const t = useT()
   const toast = useToast()
   const [busy, setBusy] = useState<string | null>(null)
@@ -20,7 +20,7 @@ export function useWPLogin() {
       // Asked before the window opens: its dialog would be hidden behind it.
       if (!(await ensureSudo())) return
       win = window.open('about:blank', '_blank')
-      const r = await api.post<{ url: string }>(`/wordpress/${id}/login`, { user })
+      const r = await api.post<{ url: string }>(`${base}/${id}/login`, { user })
       if (!/^https?:\/\//.test(r.url)) throw new Error('invalid address')
       if (!win) return toast('info', t('Allow pop-ups for the panel to open WordPress.'))
       win.opener = null

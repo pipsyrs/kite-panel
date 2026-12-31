@@ -6,6 +6,7 @@ import { includeAll, includeFor, includeNone, isSiteBundle, noTarget, type Backu
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { OffsiteTab } from '../components/offsite'
+import { CpanelTab } from '../components/cpanel'
 import { PleskTab } from '../components/plesk'
 import { jobDone, useLive } from '../lib/live'
 import { ago, bytes, dateTime } from '../lib/format'
@@ -143,7 +144,7 @@ export default function Backups() {
   const toast = useToast()
   const { can } = useAuth()
   const res = useApi<BackupData>('/backups')
-  const [tab, setTab] = useState<'backups' | 'schedules' | 'offsite' | 'plesk'>('backups')
+  const [tab, setTab] = useState<'backups' | 'schedules' | 'offsite' | 'plesk' | 'cpanel'>('backups')
   const [filter, setFilter] = useState<'all' | Kind>('all')
   const [running, setRunning] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -206,13 +207,15 @@ export default function Backups() {
             { value: 'backups', label: t('Backups ({length})', { length: data.backups.length }) },
             { value: 'schedules', label: t('Schedules ({length})', { length: data.schedules.length }) },
             { value: 'offsite', label: t('Off-site storage') },
-            ...(can('sites.create') ? [{ value: 'plesk' as const, label: t('Import from Plesk') }] : []),
+            ...(can('sites.create') ? [{ value: 'plesk' as const, label: t('Import from Plesk') }, { value: 'cpanel' as const, label: t('Import from cPanel') }] : []),
           ]}
         />
       </div>
 
       {tab === 'plesk' ? (
         <PleskTab />
+      ) : tab === 'cpanel' ? (
+        <CpanelTab />
       ) : tab === 'offsite' ? (
         <OffsiteTab jobs={jobs} onJob={onJob} />
       ) : tab === 'backups' ? (

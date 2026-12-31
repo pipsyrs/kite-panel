@@ -48,6 +48,33 @@ export interface WPInfo {
   tables: { name: string; rows: number; bytes: number }[]
 }
 
+/** A WordPress on another server, reached through the connector plugin. */
+export interface WPRemote {
+  id: string
+  url: string
+  /** The address without https://. */
+  name: string
+  title?: string
+  version?: string
+  new?: string
+  php_version?: string
+  /** Version of the connector plugin there. */
+  connector?: string
+  updates: number
+  created_at: number
+  /** 0: not looked at yet. */
+  checked_at: number
+  checking?: boolean
+  error?: string
+}
+
+export interface WPRemoteDetail extends WPRemote {
+  /** null: the website never answered. */
+  info: WPInfo | null
+}
+
+export const connectorFile = 'kitepanel-connector/kitepanel-connector.php'
+
 export type WPKind = 'plugin' | 'theme'
 
 export interface WPOp {
