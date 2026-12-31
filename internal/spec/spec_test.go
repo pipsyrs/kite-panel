@@ -166,6 +166,11 @@ func TestErrorPagesValidate(t *testing.T) {
 	if p := DefaultErrorPage(404); !strings.Contains(p, "404") || strings.Contains(strings.ToLower(p), "nginx") || strings.Contains(p, "KitePanel") {
 		t.Fatal("default page is not neutral")
 	}
+	for _, c := range ErrorCodes {
+		if p := DefaultErrorPage(c); strings.Contains(p, "<a ") || strings.Contains(p, "<button") || strings.Contains(p, "btn") {
+			t.Errorf("%d: the default page has a button", c)
+		}
+	}
 }
 
 func TestSiteRuntimes(t *testing.T) {

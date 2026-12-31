@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -46,6 +47,33 @@ func (e *Executor) ensureErrorPages(s spec.Site, p SitePaths) error {
 		}
 	}
 	return nil
+}
+
+// refreshErrorPages brings the default pages already on the server up to date after an update,
+// also where a website with its own pages uses them for the rest. Its own pages stay.
+func refreshErrorPages(root string) {
+	for _, c := range spec.ErrorCodes {
+		name, page := strconv.Itoa(c)+".html", []byte(spec.DefaultErrorPage(c))
+		def := filepath.Join(root, "default", name)
+		old, err := os.ReadFile(def)
+		if err != nil || bytes.Equal(old, page) {
+			continue
+		}
+		used, _ := filepath.Glob(filepath.Join(root, "sites", "*", name))
+		for _, f := range append(used, def) { // the default last: it tells which pages are old
+			if cur, err := os.ReadFile(f); err != nil || !bytes.Equal(cur, old) {
+				continue
+			}
+			err := os.WriteFile(f+".tmp", page, 0o644)
+			if err == nil {
+				err = os.Rename(f+".tmp", f)
+			}
+			if err != nil {
+				slog.Warn("error page not updated", "file", f, "err", err)
+				return
+			}
+		}
+	}
 }
 
 func (e *Executor) writeIfChanged(path string, data []byte) error {

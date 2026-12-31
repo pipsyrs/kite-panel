@@ -124,8 +124,6 @@ body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helveti
 h1{font-size:clamp(72px,16vw,112px);line-height:1;font-weight:800;letter-spacing:-.04em;background:linear-gradient(135deg,#fff 10%,var(--a) 55%,var(--b));-webkit-background-clip:text;background-clip:text;color:transparent}
 h2{font-size:22px;font-weight:700;margin:10px 0}
 p{color:var(--muted);line-height:1.65;font-size:15px;max-width:420px;margin:0 auto}
-.btn{display:inline-block;margin-top:28px;font-size:14px;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:12px;color:#fff;background:linear-gradient(135deg,var(--a),#5b8cff);box-shadow:0 8px 24px -8px var(--a);transition:transform .2s,box-shadow .2s}
-.btn:hover{transform:translateY(-2px);box-shadow:0 12px 30px -8px var(--a)}
 footer{margin-top:28px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:#5d627a}
 @media (max-width:480px){.card{padding:40px 22px 28px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
@@ -141,7 +139,6 @@ footer{margin-top:28px;padding-top:20px;border-top:1px solid var(--line);font-si
 <h1>` + c + `</h1>
 <h2>` + title + `</h2>
 <p>` + msg + `</p>
-<a class="btn" href="/">Go to the home page</a>
 <footer>Error ` + c + `</footer>
 </main>
 </body>
