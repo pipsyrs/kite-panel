@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/kitepanel/kitepanel/internal/auth"
@@ -104,6 +105,7 @@ func canInstall(r *http.Request) bool {
 func (s *Server) installDone(ctx context.Context, j *store.Job, siteID string, res protocol.JobResult) {
 	var out spec.SiteInstallResult
 	_ = json.Unmarshal(res.Data, &out)
+	untouched := !res.OK && !res.Lost && out.Untouched
 	if out.Expires > 0 {
 		_ = s.store.SetSiteSSL(ctx, siteID, true, &out.Expires)
 	}
@@ -114,6 +116,11 @@ func (s *Server) installDone(ctx context.Context, j *store.Job, siteID string, r
 	_ = json.Unmarshal([]byte(j.Params), &p)
 	if p.ID != "" {
 		s.dbCreated(ctx, p.ID, out.Database, res.Lost)
+	}
+	if untouched { // no website on the server: the domain can be used again right away
+		if err := s.store.DeleteSite(ctx, siteID); err != nil {
+			slog.Error("delete site", "id", siteID, "err", err)
+		}
 	}
 }
 

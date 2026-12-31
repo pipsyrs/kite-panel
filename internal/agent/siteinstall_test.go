@@ -20,7 +20,10 @@ func installFor(app string) spec.SiteInstall {
 
 // Every step is announced, in order, and no password reaches the job log.
 func TestSiteInstallDryRun(t *testing.T) {
-	for app, last := range map[string]string{"wordpress": "==> [5/5] Set up WordPress", "laravel": "==> [5/5] Set up Laravel"} {
+	for app, steps := range map[string][]string{
+		"wordpress": {"==> [1/5] Download WordPress", "==> [2/5] Website shop.test", "==> [3/5] SSL certificate", "==> [4/5] Database shop_test", "==> [5/5] Set up WordPress"},
+		"laravel":   {"==> [1/5] Website shop.test", "==> [2/5] SSL certificate", "==> [3/5] Database shop_test", "==> [4/5] Download Laravel", "==> [5/5] Set up Laravel"},
+	} {
 		var log []string
 		e := NewExecutor(OSInfo{}, true, func(l string) { log = append(log, l) })
 		raw, _ := json.Marshal(installFor(app))
@@ -29,12 +32,12 @@ func TestSiteInstallDryRun(t *testing.T) {
 			t.Fatalf("%s: %v", app, err)
 		}
 		var out spec.SiteInstallResult
-		if json.Unmarshal(data, &out) != nil || !out.Site || !out.Database || out.Expires == 0 {
+		if json.Unmarshal(data, &out) != nil || !out.Site || !out.Database || out.Expires == 0 || out.Untouched {
 			t.Errorf("%s: result %s", app, data)
 		}
 		all := strings.Join(log, "\n")
 		at := -1
-		for _, want := range []string{"==> [1/5] Website shop.test", "==> [2/5] SSL certificate", "==> [3/5] Database shop_test", "==> [4/5] Download", last, "opening the website", "is ready: https://shop.test"} {
+		for _, want := range append(steps, "opening the website", "is ready: https://shop.test") {
 			i := strings.Index(all, want)
 			if i <= at {
 				t.Fatalf("%s: %q missing or out of order", app, want)

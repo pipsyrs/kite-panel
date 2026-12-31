@@ -35,6 +35,8 @@ type SiteInstallResult struct {
 	Site     bool  `json:"site"`
 	Database bool  `json:"database"`
 	Expires  int64 `json:"ssl_expires_at,omitempty"`
+	// Untouched: it failed before anything was created on the server.
+	Untouched bool `json:"untouched,omitempty"`
 }
 
 var adminUserRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{2,59}$`)

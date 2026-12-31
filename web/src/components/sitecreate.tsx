@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, errorMessage } from '../lib/api'
+import { api, ApiError, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { dbEngines, freeDbName, siteDbBase } from '../lib/dbname'
 import { useApi } from '../lib/hooks'
@@ -235,6 +235,9 @@ export function AddSite({
               return
             }
           }
+          // An installation that failed before it created anything leaves no website to open.
+          const gone = await api.get<Site>(`/sites/${id}`).then(() => false, (e) => e instanceof ApiError && e.status === 404)
+          if (gone) return onCreated()
           if (job.db) setCreds({ ...job.db, site: id })
           else onDone(id)
         }}
