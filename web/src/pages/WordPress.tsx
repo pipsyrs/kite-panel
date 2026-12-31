@@ -1,11 +1,10 @@
-import { useCallback, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { ArchiveRestore, ArrowUpCircle, ChartLine, Copy, HardDriveDownload, Layers, LogIn, Newspaper, Plus, RefreshCw, Search, Settings2, TriangleAlert, X } from 'lucide-react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { ArchiveRestore, ArrowUpCircle, ChartLine, Copy, HardDriveDownload, Layers, LogIn, Newspaper, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { includeAll } from '../lib/backup'
 import { useBranding } from '../lib/branding'
-import { ago } from '../lib/format'
 import { useApi, useDocumentTitle, usePollWhile } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { useLive } from '../lib/live'
@@ -17,19 +16,47 @@ import { DataTable } from '../components/datatable'
 import { JobProgress, useOpenJobs } from '../components/jobs'
 import { AddSite } from '../components/sitecreate'
 import { useWPLogin } from '../components/wordpress/common'
+import { UpdateCell } from '../components/wordpress/items'
 import { CopyModal } from '../components/wordpress/copy'
+import { RemoteSites } from '../components/wordpress/remotes'
 import { SiteBackups } from '../components/wordpress/restore'
 import { InstallSet, SetsModal } from '../components/wordpress/sets'
 import { StatsModal } from '../components/wordpress/stats'
-import { ActionMenu, Alert, Badge, Button, Card, EmptyState, IconButton, Input, Loading, PageHeader, useConfirm, useToast } from '../components/ui'
+import { ActionMenu, Alert, Button, Card, EmptyState, IconButton, Input, Loading, PageHeader, Tabs, useConfirm, useToast } from '../components/ui'
 import { SiteStatus, SSLBadge, TrafficCell, type Traffic } from './Websites'
 
 type Dialog = { kind: 'add' | 'sets' | 'stats' } | { kind: 'copy'; from?: string } | { kind: 'install'; sites: WPRow[] } | { kind: 'restore'; site: WPRow }
 
 export default function WordPress() {
-  const t = useT()
   const { panelName } = useBranding()
   useDocumentTitle('WP Toolkit', panelName)
+  const { can } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const remote = params.get('tab') === 'remote' && can('sites.create')
+  const tabs = can('sites.create') && (
+    <div className="mb-5">
+      <TabBar remote={remote} onChange={(v) => setParams(v ? { tab: 'remote' } : {}, { replace: true })} />
+    </div>
+  )
+  return remote ? <RemoteSites tabs={tabs} /> : <LocalSites tabs={tabs} />
+}
+
+function TabBar({ remote, onChange }: { remote: boolean; onChange: (remote: boolean) => void }) {
+  const t = useT()
+  return (
+    <Tabs
+      value={remote ? 'remote' : 'local'}
+      onChange={(v) => onChange(v === 'remote')}
+      tabs={[
+        { value: 'local', label: t('This server') },
+        { value: 'remote', label: t('Other servers') },
+      ]}
+    />
+  )
+}
+
+function LocalSites({ tabs }: { tabs: ReactNode }) {
+  const t = useT()
   const { can } = useAuth()
   const navigate = useNavigate()
   const toast = useToast()
@@ -56,8 +83,7 @@ export default function WordPress() {
   const rows = useMemo(() => all.filter((s) => !q || s.domain.includes(q.toLowerCase()) || s.title?.toLowerCase().includes(q.toLowerCase())), [all, q])
   const chosen = rows.filter((s) => picked.includes(s.id))
 
-  if (list.loading && !list.data) return <Loading />
-  if (list.error && !list.data) return <Alert>{list.error}</Alert>
+  if (!list.data) return <>{tabs}{list.error ? <Alert>{list.error}</Alert> : <Loading />}</>
 
   const hasNginx = !!server.data?.apps?.some((a) => a.id === 'nginx')
   const canAdd = can('sites.create') && hasNginx && !!server.data?.apps.some((a) => a.id === 'php')
@@ -126,6 +152,7 @@ export default function WordPress() {
           </>
         }
       />
+      {tabs}
       {all.length > 0 && (
         <div className="mb-4 flex min-h-9 flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-72">
@@ -246,22 +273,5 @@ export default function WordPress() {
       {dialog?.kind === 'restore' && <SiteBackups site={dialog.site} onClose={close} />}
       <JobProgress jobId={jobId} onClose={() => setJobId(null)} />
     </>
-  )
-}
-
-function UpdateCell({ s }: { s: WPRow }) {
-  const t = useT()
-  if (s.broken || s.error)
-    return (
-      <Badge tone="danger">
-        <TriangleAlert className="size-3.5" aria-hidden /> <span title={s.broken || s.error}>{t(s.broken ? 'Broken plugin or theme' : 'Check failed')}</span>
-      </Badge>
-    )
-  if (s.checking) return <span className="text-muted">{t('Checking…')}</span>
-  if (!s.checked_at) return <span className="text-subtle">-</span>
-  return (
-    <span title={t('Checked {when}', { when: ago(s.checked_at) })}>
-      {s.updates ? <Badge tone="warn">{t(s.updates > 1 ? '{n} updates' : '{n} update', { n: s.updates })}</Badge> : <Badge tone="ok">{t('Up to date')}</Badge>}
-    </span>
   )
 }
