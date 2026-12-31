@@ -46,6 +46,24 @@ Open a website to change it:
 
 Deleting a website asks whether its files and databases go too. Make a backup first.
 
+## WordPress
+
+**WP Toolkit** lists every WordPress website on the server, also ones you uploaded yourself. They stay under **Websites** too.
+
+- **Add WordPress** makes the website and its database and installs WordPress.
+- **Log in** opens wp-admin signed in. The address works once, for one minute.
+- **Update everything** updates plugins, themes and WordPress. To update several websites, tick them and choose **Update**.
+- Click a website for its plugins, themes and administrators: turn them on or off, install, delete, or make a new password.
+- **WP Sets** are plugins and themes you use together. Create one once, then install it on any website.
+- **Data copy** copies plugins, themes and database tables to another WordPress. What has the same name there is replaced. Copying `users` and `usermeta` also replaces who can sign in.
+- **Statistics** adds up the traffic of all WordPress websites.
+
+A backup is made before every update, delete and data copy. If that is not possible, for example because the database
+is not in the panel, nothing is changed. These backups stay under **Backups** until you delete them. To go back, choose **Restore** in the menu of the website.
+
+**WordPress does not load after a change?** Open the website in WP Toolkit. It names the plugin or theme that breaks it,
+and you can turn it off there.
+
 ## SSL (HTTPS)
 
 Open the website, **SSL**, and request the certificate. It is free (Let's Encrypt) and renews itself.
