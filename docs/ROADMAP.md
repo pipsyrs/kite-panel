@@ -103,6 +103,13 @@
 - WAF with ten tabs (v0.36); Security Center: risk checks with repair, malware scanner for the whole server with quarantine, website weaknesses (v0.37)
 - Freeze for 1.0 (v0.38): webmail apart from phpMyAdmin, safe database updates, key rotation, reproducible releases with an SBOM, upgrade tests, guides
 
+## Done - v0.43
+- **WP Toolkit** for the WordPress websites on the server: sign-in, updates with a backup first, plugins and themes, sets, data copy, statistics
+
+## Planned - WP Toolkit
+- Remote websites: WordPress on other servers through a connector plugin (v0.44)
+- Migration from cPanel over SSH (v0.45)
+
 ## Planned - v1.0
 See [V1-PLAN.md](V1-PLAN.md).
 

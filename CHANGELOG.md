@@ -9,6 +9,18 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.43.0] - 2026-12-31
+
+### Added
+- **WP Toolkit**: a page with every WordPress website on the server, found by itself, also the ones you uploaded. It shows the version, waiting updates, status, SSL and requests.
+- **Log in** opens wp-admin signed in, without the WordPress password. The address works once and for one minute.
+- **Update** WordPress, plugins and themes, for one website or several at once. Each website is backed up first; without a good backup nothing is changed. Afterwards the panel checks that WordPress still loads.
+- Turn plugins on and off, switch themes, install both from wordpress.org and delete them. This also works when a broken plugin stops WordPress from loading.
+- **New password** for a WordPress administrator.
+- **WP Sets**: plugins and themes you use together, installed on a website in one go.
+- **Data copy**: plugins, themes and database tables from one WordPress to another. The target is always backed up first, and the addresses in the tables change to its own.
+- **Statistics** of all WordPress websites together: traffic, requests, IPs, visitors and page views of the last 7 days.
+
 ## [0.42.0] - 2026-12-31
 
 ### Added

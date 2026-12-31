@@ -46,6 +46,27 @@ Buka sebuah website untuk mengubahnya:
 
 Saat menghapus website, Anda ditanya apakah file dan databasenya ikut dihapus. Buat backup dulu.
 
+## WordPress
+
+**WP Toolkit** menampilkan semua website WordPress di server, termasuk yang Anda unggah sendiri. Website itu tetap ada
+juga di **Website**.
+
+- **Tambah WordPress** membuat website dan databasenya, lalu memasang WordPress.
+- **Masuk** membuka wp-admin dalam keadaan sudah login. Alamatnya berlaku sekali pakai, selama satu menit.
+- **Perbarui semua** memperbarui plugin, tema, dan WordPress. Untuk beberapa website, centang lalu pilih **Perbarui**.
+- Klik sebuah website untuk melihat plugin, tema, dan administratornya: nyalakan, matikan, pasang, hapus, atau buat
+  password baru.
+- **WP Sets** adalah kumpulan plugin dan tema yang sering Anda pakai bersama. Buat sekali, lalu pasang di website mana pun.
+- **Salin data** menyalin plugin, tema, dan tabel database ke WordPress lain. Yang namanya sama di sana akan ditimpa.
+  Menyalin `users` dan `usermeta` juga mengganti siapa yang bisa login.
+- **Statistik** menjumlahkan trafik semua website WordPress.
+
+Backup dibuat sebelum setiap pembaruan, penghapusan, dan salin data. Jika tidak bisa, misalnya karena databasenya tidak
+ada di panel, tidak ada yang diubah. Backup ini tetap ada di **Backup** sampai Anda hapus. Untuk kembali, pilih **Pulihkan** di menu website.
+
+**WordPress tidak bisa dibuka setelah perubahan?** Buka website itu di WP Toolkit. Di sana disebutkan plugin atau tema
+yang merusaknya, dan Anda bisa mematikannya dari situ.
+
 ## SSL (HTTPS)
 
 Buka website, pilih **SSL**, lalu minta sertifikatnya. Gratis (Let's Encrypt) dan diperpanjang otomatis.

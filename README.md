@@ -57,6 +57,7 @@ then request the SSL certificate once the DNS change is live.
 | Area | What you get |
 |---|---|
 | **Websites** | PHP, WordPress and Laravel (installed in one step), static HTML, reverse proxy, and Node.js, Python or Go apps. Each has its own Linux user and logs. PHP and static sites can use Nginx, Apache (`.htaccess`) or Caddy. |
+| **WP Toolkit** | All WordPress websites in one list: sign-in with one click, updates with a backup first, plugins and themes, sets, copying data between websites, statistics |
 | **Website settings** | Redirects, password protection, maintenance mode, error pages, PHP limits, Nginx snippets and config editor, traffic statistics, disk usage with an optional quota, copies for staging |
 | **Git deploy** | GitHub, GitLab, Gitea or any Git host, with a command after each pull and a webhook on push |
 | **SSL** | Let's Encrypt with automatic renewal, force HTTPS, HSTS, and wildcards through DNS (Cloudflare, DigitalOcean, Linode, DNSimple, NS1) |
