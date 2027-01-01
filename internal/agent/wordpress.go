@@ -404,7 +404,7 @@ func (e *Executor) wpChange(ctx context.Context, c spec.WPChange, res *protocol.
 
 func wpUndoHint(msg, backup string) error {
 	if backup != "" {
-		msg += ". Turn it off in WP Toolkit, or restore the backup made before: " + backup
+		msg += ". Turn it off in the WordPress menu of the panel, or restore the backup made before: " + backup
 	}
 	return errors.New(msg)
 }

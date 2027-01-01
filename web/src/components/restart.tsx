@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Loader2, Power, RotateCw, Server } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { usePopover } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { realtime } from '../lib/realtime'
 import { Alert, Button, ConfirmModal, IconButton, Modal, useToast } from './ui'
@@ -17,21 +18,9 @@ export function RestartMenu() {
   const t = useT()
   const toast = useToast()
   const { can } = useAuth()
-  const [open, setOpen] = useState(false)
+  const { ref, open, setOpen } = usePopover<HTMLDivElement>()
   const [asking, setAsking] = useState<Target | null>(null)
   const [waiting, setWaiting] = useState<{ target: Target; since: number } | null>(null)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
   if (!can('system.restart')) return null
   const items: { target: Target; icon: typeof Server; label: string; hint: string }[] = [
     { target: 'panel', icon: RotateCw, label: t('Restart panel'), hint: t('Websites stay online') },

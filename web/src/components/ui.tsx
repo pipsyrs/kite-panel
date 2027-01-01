@@ -13,8 +13,15 @@ export * from './ui-overlay'
 /* ---------- Tabs ---------- */
 
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: ReactNode }[] }) {
+  const list = useRef<HTMLDivElement>(null)
+  // On a phone the open tab can be outside the visible part of the row.
+  useEffect(() => {
+    const row = list.current
+    const tab = row?.querySelector<HTMLElement>('[aria-selected=true]')
+    if (row && tab) row.scrollLeft = tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.clientWidth) / 2
+  }, [value])
   return (
-    <div role="tablist" className="kp-noscrollbar flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--kp-border)]">
+    <div ref={list} role="tablist" className="kp-noscrollbar flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--kp-border)]">
       {tabs.map((t) => (
         <button
           key={t.value}
@@ -36,10 +43,18 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
 
 /* ---------- Table ---------- */
 
+/** On phones every row is a card, with the column names in front of the values (.kp-table). */
 export function Table({ children }: { children: ReactNode }) {
+  const table = useRef<HTMLTableElement>(null)
+  useLayoutEffect(() => {
+    const heads = [...(table.current?.querySelectorAll('thead th') ?? [])].map((h) => h.textContent ?? '')
+    for (const row of table.current?.querySelectorAll('tbody tr') ?? []) {
+      ;[...row.children].forEach((cell, i) => ((cell as HTMLElement).dataset.label = heads[i] ?? ''))
+    }
+  })
   return (
     <div className="relative overflow-x-auto">
-      <table className="w-full text-left text-sm [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td]:px-5 [&_td]:py-3 [&_th]:h-10 [&_th]:px-5 [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted [&_th]:uppercase [&_th]:tracking-wide [&_tbody_tr]:border-t [&_tbody_tr]:border-border [&_tbody_tr:hover]:bg-surface-2/60">
+      <table ref={table} className="kp-table w-full text-left text-sm [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap [&_td]:px-5 [&_td]:py-3 [&_th]:h-10 [&_th]:px-5 [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted [&_th]:uppercase [&_th]:tracking-wide [&_tbody_tr]:border-t [&_tbody_tr]:border-border [&_tbody_tr:hover]:bg-surface-2/60">
         {children}
       </table>
     </div>

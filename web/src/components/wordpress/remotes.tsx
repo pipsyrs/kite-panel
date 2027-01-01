@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { ArrowUpCircle, Download, ExternalLink, LogIn, Plus, RefreshCw, Search, ServerCog, Settings2, Unplug } from 'lucide-react'
+import { ArrowUpCircle, Download, ExternalLink, LogIn, Plus, RefreshCw, ServerCog, Settings2, Unplug } from 'lucide-react'
 import { api, errorMessage } from '../../lib/api'
 import { dateTime } from '../../lib/format'
 import { useApi, usePollWhile } from '../../lib/hooks'
@@ -11,7 +11,7 @@ import type { Job } from '../../lib/types'
 import type { WPRemote } from '../../lib/wordpress'
 import { DataTable } from '../datatable'
 import { JobProgress, useOpenJobs } from '../jobs'
-import { ActionMenu, Alert, Button, buttonClass, Card, EmptyState, Field, Input, Loading, Modal, PageHeader, Segmented, Textarea, useConfirm, useToast } from '../ui'
+import { ActionMenu, Alert, Button, buttonClass, Card, EmptyState, Field, Input, Loading, Modal, PageHeader, Segmented, Textarea, useConfirm, useToast, SearchInput } from '../ui'
 import { useWPLogin } from './common'
 import { UpdateCell } from './items'
 
@@ -92,7 +92,7 @@ export function RemoteSites({ tabs }: { tabs: ReactNode }) {
   return (
     <>
       <PageHeader
-        title="WP Toolkit"
+        title="WordPress"
         description={t('Updates, plugins, themes and sign-in for your WordPress websites.')}
         actions={
           <Button icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
@@ -103,10 +103,7 @@ export function RemoteSites({ tabs }: { tabs: ReactNode }) {
       {tabs}
       {all.length > 0 && (
         <div className="mb-4 flex min-h-9 flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-            <Input aria-label={t('Search websites')} className="pl-9" placeholder={t('Search websites')} value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
+          <SearchInput label={t('Search websites')} className="w-full sm:w-72" value={q} onChange={setQ} />
           <Button size="sm" variant="ghost" icon={<RefreshCw className="size-4" />} disabled={all.some((s) => s.checking)} onClick={() => check([])}>
             {t('Check for updates')}
           </Button>

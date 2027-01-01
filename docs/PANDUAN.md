@@ -28,7 +28,7 @@ Perubahan ini butuh beberapa menit sampai beberapa jam.
 
 | Jenis | Untuk |
 |---|---|
-| PHP | Laravel (dipasangkan otomatis beserta database), atau file PHP sendiri. WordPress ditambahkan di **WP Toolkit** |
+| PHP | Laravel (dipasangkan otomatis beserta database), atau file PHP sendiri. WordPress ditambahkan di menu **WordPress** |
 | Statis | file HTML, CSS, dan JavaScript |
 | Reverse proxy | program yang sudah berjalan di sebuah port di server ini |
 | Node.js, Python, Go | aplikasi sendiri; KitePanel menjalankan dan menjaganya tetap hidup |
@@ -48,8 +48,9 @@ Saat menghapus website, Anda ditanya apakah file dan databasenya ikut dihapus. B
 
 ## WordPress
 
-**WP Toolkit** menampilkan semua website WordPress di server, termasuk yang Anda unggah sendiri. Website itu tetap ada
-juga di **Website**.
+Menu **WordPress** menampilkan semua website WordPress di server, termasuk yang Anda unggah sendiri. Setiap website
+hanya ada di satu menu, jadi website ini tidak tampil di **Website**. Domain, SSL, PHP, dan pengaturan lainnya ada di
+**Pengaturan website** pada menu aksi website itu.
 
 - **Tambah WordPress** membuat website dan databasenya, lalu memasang WordPress.
 - **Masuk** membuka wp-admin dalam keadaan sudah login. Alamatnya berlaku sekali pakai, selama satu menit.
@@ -64,12 +65,12 @@ juga di **Website**.
 Backup dibuat sebelum setiap pembaruan, penghapusan, dan salin data. Jika tidak bisa, misalnya karena databasenya tidak
 ada di panel, tidak ada yang diubah. Backup ini tetap ada di **Backup** sampai Anda hapus. Untuk kembali, pilih **Pulihkan** di menu website.
 
-**WordPress tidak bisa dibuka setelah perubahan?** Buka website itu di WP Toolkit. Di sana disebutkan plugin atau tema
+**WordPress tidak bisa dibuka setelah perubahan?** Buka website itu di menu **WordPress**. Di sana disebutkan plugin atau tema
 yang merusaknya, dan Anda bisa mematikannya dari situ.
 
 ### WordPress di server lain
 
-**WP Toolkit → Server lain** mengelola website yang tidak berjalan di server ini. Website harus memakai HTTPS. Pilih
+**WordPress → Server lain** mengelola website yang tidak berjalan di server ini. Website harus memakai HTTPS. Pilih
 **Hubungkan website**:
 
 - **Kode koneksi**: unduh plugin dari sana, pasang dan aktifkan di WordPress, buka **Pengaturan → KitePanel**, buat kode,
@@ -164,6 +165,9 @@ request-nya di **Blokade** lalu pilih **Izinkan IP ini** atau **Izinkan halaman 
 ## Monitoring dan peringatan
 
 **Monitoring** menampilkan seberapa sibuk server. Tarik di atas grafik untuk memperbesar.
+
+**Lonceng** di bilah atas menampilkan peringatan dan tugas yang selesai dalam 7 hari terakhir, langsung saat terjadi. Klik
+salah satunya untuk membaca lebih lanjut.
 
 **Pengaturan → Notifikasi** mengirim peringatan lewat email, Telegram, atau webhook, misalnya saat disk hampir penuh,
 sebuah layanan mati, atau sertifikat akan habis. **Pemeriksaan uptime** (cari dengan Ctrl+K) mengecek apakah website

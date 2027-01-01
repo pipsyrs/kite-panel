@@ -229,7 +229,7 @@ export default function Backups() {
               ))}
             </div>
             <span className="text-[13px] text-muted">
-              {t('{length} backups · {n3}', { length: data.backups.length, n3: bytes(total) })}
+              {t(data.backups.length === 1 ? '{length} backup · {n3}' : '{length} backups · {n3}', { length: data.backups.length, n3: bytes(total) })}
             </span>
           </div>
           {shown.length === 0 && data.backups.length > 0 ? (

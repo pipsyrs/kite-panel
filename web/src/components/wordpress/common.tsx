@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Search } from 'lucide-react'
 import { api, ensureSudo, errorMessage } from '../../lib/api'
 import { useApi } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import type { WPExtension, WPKind } from '../../lib/wordpress'
-import { Alert, Input, Loading, Segmented, useToast } from '../ui'
+import { Alert, Loading, Segmented, useToast, SearchInput } from '../ui'
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 
@@ -59,10 +58,7 @@ export function DirectorySearch({ kind, onKind, action }: { kind: WPKind; /** Le
             ]}
           />
         )}
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-          <Input aria-label={t('Search wordpress.org')} className="pl-9" placeholder={t('Search wordpress.org')} value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} />
-        </div>
+        <SearchInput label={t('Search wordpress.org')} className="min-w-0 flex-1" value={q} maxLength={100} onChange={setQ} />
       </div>
       {error && <Alert>{t(error)}</Alert>}
       {loading ? (

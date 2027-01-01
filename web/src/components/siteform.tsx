@@ -5,8 +5,9 @@ import { domainError } from '../lib/validate'
 import { useAuth } from '../lib/auth'
 import type { Server, Site, SiteType, WebServerID } from '../lib/types'
 import { AppLogo } from './applogo'
-import { Alert, Checkbox, Field, IconButton, Input, Select, Textarea, cx } from './ui'
-import { tt, useT } from '../lib/i18n'
+import { Alert, Checkbox, Field, IconButton, Input, Select, Textarea, cx, Button, ChoiceCards } from './ui'
+import { useT } from '../lib/i18n'
+import { takesUploads, usesDocker } from '../lib/siteoptions'
 
 export interface SiteFormValue {
   domain: string
@@ -191,6 +192,8 @@ export const runtimeInfo: Record<'node' | 'python' | 'go', { app: string; name: 
   go: { app: 'go', name: 'Go', command: './server', build: 'go build -o server .', buildHint: 'e.g. go build -o server .' },
 }
 
+const presetNames = { default: 'Generic PHP', laravel: 'Laravel / Symfony', wordpress: 'WordPress' } as const
+
 const siteTypes: { value: SiteType; label: string; hint: string; icon: typeof Globe }[] = [
   { value: 'php', label: 'PHP', hint: 'Laravel, Symfony…', icon: FileCode2 },
   { value: 'static', label: 'Static', hint: 'HTML, SPA build', icon: Globe },
@@ -218,7 +221,7 @@ export function SiteFields({
   siteId?: string
   /** WordPress or Laravel is installed with the website: it decides the document root. */
   installing?: boolean
-  /** Type and application are given already. */
+  /** A WordPress website: type, application and folder are given. */
   fixed?: boolean
 }) {
   const tr = useT()
@@ -227,7 +230,19 @@ export function SiteFields({
   const php = phpVersions(server)
   const www = value.domain && !value.domain.startsWith('www.') ? `www.${value.domain.trim()}` : ''
   const touched = useTouched()
+  // The type is set once: an existing website shows what it is, and the choice only when asked for.
+  const [picking, setPicking] = useState(isNew)
   const badAlias = value.aliases.split(/[\s,]+/).find((a) => a && domainError(a))
+
+  const type = siteTypes.find((t) => t.value === value.type)
+  const pickType = (v: SiteType) => {
+    const next = { ...value, type: v, php_version: value.php_version || php[0] || '' }
+    if (isAppType(v) && v !== value.type) {
+      const info = runtimeInfo[v as 'node']
+      Object.assign(next, { runtime_version: installedVersions(server, info.app)[0] ?? '', app_command: info.command, app_build: info.build })
+    }
+    onChange(next)
+  }
 
   return (
     <div className="space-y-4">
@@ -251,47 +266,31 @@ export function SiteFields({
       >
         <Textarea id="site-aliases" rows={2} onBlur={touched.blur('aliases')} value={value.aliases} placeholder="www.example.com" spellCheck={false} onChange={(e) => set('aliases', e.target.value.toLowerCase())} />
       </Field>
-      <div hidden={fixed}>
-        <div className="mb-1.5 text-[13px] font-medium" id="site-type-label">
-          {tr('Website type')}
-        </div>
-        <div role="radiogroup" aria-labelledby="site-type-label" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {/* Docker Compose is no longer offered; a website that already uses it keeps it. */}
-          {siteTypes.filter((t) => t.value !== 'compose' || value.type === 'compose').map((t) => {
-            const on = value.type === t.value
-            return (
-              <button
-                key={t.value}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => {
-                  const next = { ...value, type: t.value, php_version: value.php_version || php[0] || '' }
-                  if (isAppType(t.value) && t.value !== value.type) {
-                    const info = runtimeInfo[t.value as 'node']
-                    const versions = installedVersions(server, info.app)
-                    Object.assign(next, { runtime_version: versions[0] ?? '', app_command: info.command, app_build: info.build })
-                  }
-                  onChange(next)
-                }}
-                className={cx(
-                  'flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary',
-                  on ? 'border-primary bg-primary-soft' : 'border-border hover:bg-surface-2',
-                )}
-              >
-                <t.icon className={cx('mt-0.5 size-4 shrink-0', on ? 'text-primary-text' : 'text-subtle')} aria-hidden />
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-medium">{tt(t.label)}</span>
-                  <span className="block truncate text-xs text-muted">{tt(t.hint)}</span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
+      {!fixed &&
+        (picking ? (
+          <ChoiceCards
+            label={tr('Website type')}
+            className="grid-cols-2 sm:grid-cols-3"
+            value={value.type}
+            onChange={pickType}
+            // Docker Compose is no longer offered; a website that already uses it keeps it.
+            options={siteTypes.filter((t) => t.value !== 'compose' || value.type === 'compose').map((t) => ({ value: t.value, label: tr(t.label), hint: tr(t.hint), icon: (on) => <t.icon className={cx('size-4 shrink-0', on ? 'text-primary-text' : 'text-subtle')} aria-hidden /> }))}
+          />
+        ) : (
+          <div>
+            <div className="mb-1.5 text-[13px] font-medium">{tr('Website type')}</div>
+            <div className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2">
+              {type && <type.icon className="size-4 shrink-0 text-subtle" aria-hidden />}
+              <span className="min-w-0 flex-1 text-[13px]">{type && tr(type.label)}{value.type === 'php' && value.preset !== 'default' && ` · ${tr(presetNames[value.preset])}`}</span>
+              <Button size="sm" variant="ghost" onClick={() => setPicking(true)}>
+                {tr('Change')}
+              </Button>
+            </div>
+          </div>
+        ))}
       {value.type === 'php' &&
         (php.length === 0 ? (
-          <Alert tone="warn">{tr('No PHP version is installed. Install PHP from the App Store first, or choose another type.')}</Alert>
+          <Alert tone="warn">{tr(fixed ? 'No PHP version is installed. Install PHP from the App Store first.' : 'No PHP version is installed. Install PHP from the App Store first, or choose another type.')}</Alert>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={tr('PHP version')} htmlFor="site-php">
@@ -304,12 +303,12 @@ export function SiteFields({
                 ))}
               </Select>
             </Field>
-            {!fixed && (
+            {!fixed && picking && (
               <Field label={tr('Application')} htmlFor="site-preset" hint={tr('Sets the right URL rewrite rules.')}>
                 <Select id="site-preset" value={value.preset} onChange={(e) => set('preset', e.target.value as Site['preset'])}>
                   <option value="default">{tr('Generic PHP')}</option>
                   <option value="laravel">{tr('Laravel / Symfony')}</option>
-                  {/* New WordPress websites are added in WP Toolkit; one that exists keeps its rewrite rules. */}
+                  {/* New WordPress websites are added in the WordPress menu; one that exists keeps its rewrite rules. */}
                   {!isNew && <option value="wordpress">{tr('WordPress')}</option>}
                 </Select>
               </Field>
@@ -333,12 +332,14 @@ export function SiteFields({
           <Input id="site-port" type="number" min={1024} max={65535} value={value.app_port} onChange={(e) => set('app_port', Number(e.target.value))} />
         </Field>
       )}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label={tr('Upload limit (MB)')} htmlFor="site-upload">
-          <Input id="site-upload" type="number" min={1} max={4096} value={value.upload_mb} onChange={(e) => set('upload_mb', Number(e.target.value))} />
-        </Field>
-      </div>
-      {(value.type === 'php' || value.type === 'static') && !installing && (
+      {takesUploads(value) && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label={tr('Upload limit (MB)')} htmlFor="site-upload">
+            <Input id="site-upload" type="number" min={1} max={4096} value={value.upload_mb} onChange={(e) => set('upload_mb', Number(e.target.value))} />
+          </Field>
+        </div>
+      )}
+      {(value.type === 'php' || value.type === 'static') && !installing && (isNew || !fixed) && (
         <Field
           label={tr('Document root')}
           htmlFor="site-docroot"
@@ -357,7 +358,7 @@ export function SiteFields({
             <Input id="site-note" value={value.note} maxLength={500} onChange={(e) => set('note', e.target.value)} />
           </Field>
           <Checkbox label={tr('Website enabled')} description={tr('When disabled, visitors see a 503 page and nothing else is served.')} checked={value.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-          {canDocker && (
+          {canDocker && (usesDocker(value) || value.docker_access) && (
             <div className={cx('rounded-lg border p-3', value.docker_access ? 'border-danger bg-danger-soft' : 'border-border')}>
               <Checkbox
                 label={tr('Allow Docker in the terminal')}
@@ -389,35 +390,13 @@ function WebServerField({
   const missing = webServers.filter((w) => !ready(w.id))
   return (
     <div>
-      <div className="mb-1.5 text-[13px] font-medium" id="site-web-label">
-        {t('Web server')}
-      </div>
-      <div role="radiogroup" aria-labelledby="site-web-label" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {webServers.map((w) => {
-          const on = value.web_server === w.id
-          const ok = ready(w.id)
-          return (
-            <button
-              key={w.id}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              disabled={!ok && !on}
-              onClick={() => set('web_server', w.id)}
-              className={cx(
-                'flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60',
-                on ? 'border-primary bg-primary-soft' : 'border-border enabled:hover:bg-surface-2',
-              )}
-            >
-              <AppLogo id={w.id} name={w.name} size="xs" />
-              <span className="min-w-0">
-                <span className="block text-[13px] font-medium">{w.name}</span>
-                <span className="block truncate text-xs text-muted">{ok ? t(w.hint) : t('Not installed')}</span>
-              </span>
-            </button>
-          )
-        })}
-      </div>
+      <ChoiceCards
+        label={t('Web server')}
+        className="grid-cols-1 sm:grid-cols-3"
+        value={value.web_server}
+        onChange={(v) => set('web_server', v)}
+        options={webServers.map((w) => ({ value: w.id, label: w.name, hint: ready(w.id) ? t(w.hint) : t('Not installed'), icon: () => <AppLogo id={w.id} name={w.name} size="xs" />, disabled: !ready(w.id) }))}
+      />
       <p className="mt-1.5 text-xs text-muted">
         {value.web_server === 'nginx'
           ? t('Nginx serves this website directly.')

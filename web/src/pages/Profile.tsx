@@ -212,24 +212,26 @@ function Confirmation() {
   return (
     <Card>
       <CardHeader title={t('Password confirmation')} description={t('Sensitive actions (users, backups, terminal, settings…) ask for your password first.')} />
-      <Checkbox
-        label={t('Ask only once per sign-in')}
-        description={once ? t('Your password is not asked again until you sign out or the session ends.') : t('Off: asked again 15 minutes after the last confirmation. Safer on shared computers.')}
-        checked={once}
-        disabled={busy}
-        onChange={async (e) => {
-          setBusy(true)
-          try {
-            await api.put('/auth/reauth-mode', { once: e.target.checked })
-            await refresh()
-            toast('ok', t('Saved'))
-          } catch (err) {
-            toast('danger', errorMessage(err))
-          } finally {
-            setBusy(false)
-          }
-        }}
-      />
+      <div className="p-3.5">
+        <Checkbox
+          label={t('Ask only once per sign-in')}
+          description={once ? t('Your password is not asked again until you sign out or the session ends.') : t('Off: asked again 15 minutes after the last confirmation. Safer on shared computers.')}
+          checked={once}
+          disabled={busy}
+          onChange={async (e) => {
+            setBusy(true)
+            try {
+              await api.put('/auth/reauth-mode', { once: e.target.checked })
+              await refresh()
+              toast('ok', t('Saved'))
+            } catch (err) {
+              toast('danger', errorMessage(err))
+            } finally {
+              setBusy(false)
+            }
+          }}
+        />
+      </div>
     </Card>
   )
 }

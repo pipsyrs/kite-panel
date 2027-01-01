@@ -7,7 +7,7 @@ import { ruleLabels } from '../../lib/waf'
 import { LineChart } from '../charts'
 import { DataTable, downloadCSV, wrapText, type Column } from '../datatable'
 import { Ranked, StatTile as Tile } from '../stats'
-import { Alert, Button, Card, CardHeader, Field, IconButton, Input, Loading, Segmented, Select, cx } from '../ui'
+import { Alert, Button, Card, CardHeader, Field, IconButton, Input, Loading, Segmented, Select, SearchInput, buttonClass } from '../ui'
 import { countryName, flag } from '../worldmap'
 import { Ip, RangeBar, type TabProps } from './common'
 
@@ -88,7 +88,7 @@ function Ranking({ by, data, hours, setHours, actions }: TabProps & { by: 'ip' |
               <option key={s.id}>{s.domain}</option>
             ))}
           </Select>
-          <Input type="search" aria-label={t('Search')} placeholder={t('Search')} className="w-full sm:w-64" value={q} onChange={(e) => setQ(e.target.value)} />
+          <SearchInput label={t('Search')} value={q} onChange={setQ} />
           <Button
             size="sm"
             variant="ghost"
@@ -164,10 +164,10 @@ function Summary() {
             </Field>
           )}
           <div className="flex gap-2">
-            <a className={cx('inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-surface-2', !r && 'pointer-events-none opacity-50')} href={href('csv')} download>
+            <a className={buttonClass('secondary', 'md', !r ? 'pointer-events-none opacity-50' : undefined)} href={href('csv')} download>
               <Download className="size-4" /> CSV
             </a>
-            <a className={cx('inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary-hover', !r && 'pointer-events-none opacity-50')} href={href('pdf')} download>
+            <a className={buttonClass('primary', 'md', !r ? 'pointer-events-none opacity-50' : undefined)} href={href('pdf')} download>
               <Download className="size-4" /> PDF
             </a>
           </div>

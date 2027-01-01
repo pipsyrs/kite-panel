@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { FolderOpen, Globe, Lock, LockOpen, Plus, Search, Settings2, Trash2 } from 'lucide-react'
+import { FolderOpen, Globe, Lock, LockOpen, Plus, Settings2, Trash2 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle, usePollWhile } from '../lib/hooks'
@@ -13,7 +13,7 @@ import { canChooseWeb, runtimeInfo, webServerName } from '../components/siteform
 import { AddSite } from '../components/sitecreate'
 import { DeleteSiteModal } from '../components/sitedelete'
 import { Sparkline } from '../components/charts'
-import { Alert, Badge, Button, Card, cx, EmptyState, IconButton, Input, LiveStamp, Loading, PageHeader } from '../components/ui'
+import { Alert, Badge, Button, Card, cx, EmptyState, IconButton, LiveStamp, Loading, PageHeader, SearchInput } from '../components/ui'
 import { DataTable } from '../components/datatable'
 
 export function SiteStatus({ site }: { site: Pick<Site, 'enabled'> & { status: string } }) {
@@ -57,6 +57,8 @@ export default function Websites() {
   const { can } = useAuth()
   const navigate = useNavigate()
   const sites = useApi<Site[]>('/sites')
+  // WordPress websites are managed in their own menu, by those who have it.
+  const wp = useApi<{ sites: { id: string }[] }>(can('sites.manage') ? '/wordpress' : null)
   const server = useApi<Server>('/server')
   const [q, setQ] = useState('')
   const [creating, setCreating] = useState(false)
@@ -68,17 +70,25 @@ export default function Websites() {
   // Counted in the background on the server; a new count is at most a few minutes old.
   const disk = useApi<DiskUsage>(sites.data?.length ? '/sites/disk' : null)
   useLive(disk.reload, { enabled: !!sites.data?.length, every: 120_000 })
-  useLive(reload, { every: 30_000 })
-  useRealtimeEvent(useCallback((e: RtEvent) => e.type === 'job.done' && (e.data as Job).site_id && reload(), [reload]))
+  const reloadWP = wp.reload
+  const reloadAll = useCallback(() => Promise.all([reload(), reloadWP()]), [reload, reloadWP])
+  useLive(reloadAll, { every: 30_000 })
+  useRealtimeEvent(useCallback((e: RtEvent) => e.type === 'job.done' && (e.data as Job).site_id && reloadAll(), [reloadAll]))
   usePollWhile(!!sites.data?.some((s) => s.status === 'pending' || s.status === 'deleting'), reload)
 
+  const own = useMemo(() => {
+    const elsewhere = new Set(wp.data?.sites.map((s) => s.id))
+    return (sites.data ?? []).filter((s) => !elsewhere.has(s.id))
+  }, [sites.data, wp.data])
+  const moved = (sites.data?.length ?? 0) - own.length
   const list = useMemo(
     () =>
-      (sites.data ?? []).filter((s) => !q || s.domain.includes(q.toLowerCase()) || s.aliases.some((a) => a.includes(q.toLowerCase()))),
-    [sites.data, q],
+      own.filter((s) => !q || s.domain.includes(q.toLowerCase()) || s.aliases.some((a) => a.includes(q.toLowerCase()))),
+    [own, q],
   )
 
-  if (sites.loading && !sites.data) return <Loading />
+  // Without an answer (agent offline) every website is listed here.
+  if ((sites.loading && !sites.data) || (wp.loading && !wp.data)) return <Loading />
   if (sites.error && !sites.data) return <Alert>{sites.error}</Alert>
   const hasNginx = server.data?.apps?.some((a) => a.id === 'nginx')
   const create = can('sites.create')
@@ -113,22 +123,24 @@ export default function Websites() {
           </Alert>
         </div>
       )}
-      {(sites.data?.length ?? 0) > 0 && (
+      {(own.length > 0 || moved > 0) && (
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-            <Input aria-label={t('Search websites')} className="pl-9" placeholder={t('Search domains')} value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
+          {own.length > 0 && <SearchInput label={t('Search domains')} className="w-full sm:w-72" value={q} onChange={setQ} />}
+          {moved > 0 && (
+            <Link to="/wordpress" className="text-[13px] text-primary-text hover:underline">
+              {t(moved > 1 ? '{n} WordPress websites are in the WordPress menu' : '{n} WordPress website is in the WordPress menu', { n: moved })}
+            </Link>
+          )}
         </div>
       )}
       <Card>
         {list.length === 0 ? (
           <EmptyState
             icon={<Globe className="size-6" />}
-            title={t(sites.data?.length ? 'No websites match' : 'No websites yet')}
-            description={t(sites.data?.length ? 'Try another search.' : create ? 'Add a domain to create its web root, PHP pool and Nginx configuration.' : 'An administrator has not assigned any website to you yet.')}
+            title={t(own.length ? 'No websites match' : 'No websites yet')}
+            description={t(own.length ? 'Try another search.' : moved > 0 && !create ? 'Yours are WordPress websites: manage them in the WordPress menu.' : create ? 'Add a domain to create its web root, PHP pool and Nginx configuration.' : 'An administrator has not assigned any website to you yet.')}
             action={
-              !sites.data?.length && create && hasNginx ? (
+              !own.length && create && hasNginx ? (
                 <Button icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>
                   {t('Add website')}
                 </Button>

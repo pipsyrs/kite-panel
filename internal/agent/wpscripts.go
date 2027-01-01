@@ -1,6 +1,6 @@
 package agent
 
-// The PHP side of WP Toolkit. Every script starts with wpBootPHP and ends with kp_done.
+// The PHP side of the WordPress menu. Every script starts with wpBootPHP and ends with kp_done.
 
 // wpBootPHP loads WordPress as its own admin pages do. With KP_SAFE it leaves the plugins and
 // the theme out. A plugin that ends the script early must not look like success.

@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/hooks'
 import { ago, dateTime } from '../lib/format'
 import type { Site } from '../lib/types'
-import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmModal, CopyField, EmptyState, Field, IconButton, Input, Modal, Select, useToast } from './ui'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmModal, CopyField, EmptyState, Field, IconButton, Input, Modal, Select, useToast, LogBox } from './ui'
 import { DataTable, type Column } from './datatable'
 import { tt, useT } from '../lib/i18n'
 
@@ -201,7 +201,7 @@ export function ApiKeys() {
       <Card>
         <CardHeader title={tr('Using the API')} description={tr('Send the key in the Authorization header. Responses are JSON, newest first; pass ?before= from the previous page to go back further.')} />
         <div className="space-y-4 p-5 text-[13px]">
-          <pre className="overflow-x-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed text-term-fg">{`curl ${tls.data?.self_signed && tls.data.pin ? `-k --pinnedpubkey "${tls.data.pin}" ` : ''}-H "Authorization: Bearer kpk_…" "${origin}/api/v1/logs/sites/example.com/access?status=5xx&limit=100"`}</pre>
+          <LogBox>{`curl ${tls.data?.self_signed && tls.data.pin ? `-k --pinnedpubkey "${tls.data.pin}" ` : ''}-H "Authorization: Bearer kpk_…" "${origin}/api/v1/logs/sites/example.com/access?status=5xx&limit=100"`}</LogBox>
           {tls.data?.self_signed && tls.data.pin && (
             <div className="space-y-2">
               <p className="text-muted">

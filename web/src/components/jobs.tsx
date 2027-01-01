@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { CheckCircle2, CircleDashed, CirclePause, CircleStop, Loader2, XCircle } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
-import { useApi } from '../lib/hooks'
+import { useApi, useNow } from '../lib/hooks'
+import { laterStep, parseStep, stepTitle, type JobStep } from '../lib/jobstep'
 import { useLive } from '../lib/live'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import { ago, dateTime } from '../lib/format'
 import type { Job, JobStatus } from '../lib/types'
-import { Alert, Badge, cx, EmptyState, Loading, Modal, Table, useToast } from './ui'
+import { Alert, Badge, Button, cx, EmptyState, Loading, LogBox, Modal, Table, TaskProgress, useToast } from './ui'
 import { tt, useT } from '../lib/i18n'
 import { rowProps } from './datatable'
 
@@ -54,7 +56,8 @@ export function describeJob(j: Job): string {
   }
 }
 
-export function JobLogModal({ jobId, onClose }: { jobId: string | null; onClose: () => void }) {
+/** The log of a task as a terminal. Only Activity shows it; other pages show JobProgress. */
+function JobLogModal({ jobId, onClose }: { jobId: string | null; onClose: () => void }) {
   const t = useT()
   const [job, setJob] = useState<Job | null>(null)
   const [lines, setLines] = useState<string[]>([])
@@ -115,17 +118,19 @@ export function JobLogModal({ jobId, onClose }: { jobId: string | null; onClose:
             <JobStatusBadge status={job.status} />
             {job.error && <span className={cx('text-[13px]', job.status === 'success' ? 'text-warn-text' : 'text-danger-text')}>{job.error}</span>}
           </div>
-          <pre ref={box} className="h-[360px] overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed text-term-fg" aria-live="polite">
+          <LogBox ref={box} className="h-[360px]" aria-live="polite">
             {lines.length ? lines.join('\n') : jobFinished(job.status) ? t('This task wrote no output.') : t('Waiting for output…')}
-          </pre>
+          </LogBox>
         </div>
       )}
     </Modal>
   )
 }
 
-// Installs (apps, WordPress, Laravel), updates and Git deploys open the live log; every task reports with a toast when done.
-const logActions = new Set(['app.install', 'app.update', 'agent.update', 'site.git_deploy', 'site.install', 'site.clone', 'wp.change', 'wp.copy', 'wp.remote'])
+// Long tasks show a dialog with their progress; the others only report with a toast when done.
+const dialogActions = new Set(['app.install', 'app.update', 'agent.update', 'site.git_deploy', 'site.install', 'site.clone', 'wp.change', 'wp.copy', 'wp.remote'])
+/** The task's log in Activity. */
+export const jobLogPath = (id: string) => `/jobs?job=${id}`
 export const jobFinished = (s: JobStatus) => s === 'success' || s === 'failed' || s === 'stopped'
 const pollEvery = 3000
 
@@ -234,22 +239,126 @@ export function useJobToast() {
   )
 }
 
-/** Follows a job just started from the UI; onClose runs when the log is closed or the task ends. */
+/** Starts tasks that report with a toast only; onDone runs when one ends. */
+export function useTasks(onDone: () => void, text: { done: string; failed: string }) {
+  const toast = useToast()
+  const [ids] = useState(() => new Set<string>())
+  const cb = useRef({ onDone, text })
+  cb.current = { onDone, text }
+  useRealtimeEvent(
+    useCallback(
+      (e: RtEvent) => {
+        const j = e.data as Job
+        if (e.type !== 'job.done' || !ids.delete(j.id)) return
+        if (j.status === 'success') toast('ok', cb.current.text.done)
+        else toast('danger', j.error || cb.current.text.failed)
+        cb.current.onDone()
+      },
+      [ids, toast],
+    ),
+  )
+  const { track, running } = useOpenJobs()
+  const start = async (request: Promise<Job>) => {
+    const j = await request
+    ids.add(j.id)
+    track(j)
+  }
+  return { start, running }
+}
+
+/** How far a task is, live. */
+export function useJobStep(job: Job | null | undefined): JobStep | null {
+  const id = job?.id
+  const [live, setLive] = useState<{ id: string; line: string } | null>(null)
+  useRealtimeEvent(
+    useCallback(
+      (e: RtEvent) => {
+        const d = e.data as { job_id?: string; line?: string }
+        if (e.type === 'job.log' && id && d.job_id === id && d.line?.startsWith('==> [')) setLive({ id, line: d.line.slice(4) })
+      },
+      [id],
+    ),
+  )
+  return laterStep(parseStep(live?.id === id ? live?.line : undefined), parseStep(job?.step))
+}
+
+/** Time a task took, counting up every second while it runs. */
+export function Elapsed({ job }: { job: Job }) {
+  const running = !jobFinished(job.status)
+  const now = useNow(running)
+  const s = Math.max(0, Math.round((job.finished_at ?? (running ? now : job.created_at)) - job.created_at))
+  return <span className="tabular-nums">{s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</span>
+}
+
+/** "Step 2 of 5 · 1m 20s" under a progress bar. */
+export function StepNote({ job, step }: { job: Job; step: JobStep | null }) {
+  const t = useT()
+  return (
+    <>
+      {step && <>{t('Step {n} of {total}', { n: step.n, total: step.total })} · </>}
+      <Elapsed job={job} />
+    </>
+  )
+}
+
+/** Progress of one task, and what went wrong when it failed. Its log is in Activity. */
+function JobDialog({ job, onClose }: { job: Job; onClose: () => void }) {
+  const t = useT()
+  const step = useJobStep(job)
+  const ended = jobFinished(job.status)
+  const failed = ended && job.status !== 'success'
+  const label = describeJob(job)
+  const now = failed
+    ? t('Stopped')
+    : ended
+      ? t('Done')
+      : job.status === 'queued'
+        ? t('Waiting for another task to finish…')
+        : job.status === 'paused'
+          ? t('Paused')
+          : step
+            ? stepTitle(step.title, t)
+            : t('Working on it…')
+  return (
+    <Modal
+      open
+      size="sm"
+      onClose={onClose}
+      title={label}
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          {ended ? t('Close') : t('Continue in the background')}
+        </Button>
+      }
+    >
+      <div className="space-y-3">
+        <TaskProgress value={ended && !failed ? 100 : failed ? (step?.pct ?? 0) : step?.pct} label={label} step={now} note={<StepNote job={job} step={ended ? null : step} />} tone={failed ? 'danger' : ended ? 'ok' : 'primary'} />
+        {ended && (failed || job.error) && (
+          <Alert tone={failed ? 'danger' : 'warn'}>
+            <p className="wrap-anywhere">{job.error ? t(job.error) : t('The task failed without saying why.')}</p>
+            <Link to={jobLogPath(job.id)} className="mt-1 inline-block font-medium underline">
+              {t('See the log in Activity')}
+            </Link>
+          </Alert>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+/** Follows a task just started from the page: a dialog with its progress for long ones, a toast at the end. */
 export function JobProgress({ jobId, onClose }: { jobId: string | null; onClose: () => void }) {
-  const [action, setAction] = useState<string | null>(null)
+  const [job, setJob] = useState<Job | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   const report = useJobToast()
-  const withLog = action !== null && logActions.has(action)
-  const withLogRef = useRef(withLog)
-  withLogRef.current = withLog
 
   useEffect(() => {
-    setAction(null)
+    setJob(null)
     if (!jobId) return
     let live = true
     api.get<Job>(`/jobs/${jobId}`).then(
-      (j) => live && setAction(j.action),
+      (j) => live && setJob((cur) => cur ?? j), // its end may have come first
       () => live && closeRef.current(),
     )
     return () => {
@@ -257,20 +366,35 @@ export function JobProgress({ jobId, onClose }: { jobId: string | null; onClose:
     }
   }, [jobId])
 
+  useRealtimeEvent(
+    useCallback(
+      (e: RtEvent) => {
+        const d = e.data as { job_id?: string } & Partial<Job>
+        if (e.type === 'job.log' && d.job_id === jobId) setJob((j) => (j?.status === 'queued' ? { ...j, status: 'running' } : j))
+        else if (e.type === 'job.state' && d.id === jobId) setJob((j) => j && { ...j, ...d })
+      },
+      [jobId],
+    ),
+  )
+
   useJobWatch(jobId, (j) => {
+    setJob(j)
+    // The dialog itself tells what went wrong, until it is closed.
+    if (dialogActions.has(j.action) && j.status !== 'stopped' && (j.status === 'failed' || j.error)) return
     report(j)
-    // The log stays open for installs and updates; other tasks have nothing to show.
-    if (!withLogRef.current && !logActions.has(j.action)) closeRef.current()
+    closeRef.current()
   })
 
-  if (!jobId || !withLog) return null
-  return <JobLogModal jobId={jobId} onClose={onClose} />
+  if (!jobId || job?.id !== jobId || !dialogActions.has(job.action)) return null
+  return <JobDialog job={job} onClose={onClose} />
 }
 
-export function JobsTable({ siteId }: { siteId?: string }) {
+/** Activity: tasks with their logs. openId opens the log of one, also of one no longer listed. */
+export function JobsTable({ siteId, openId = null, onClose }: { siteId?: string; openId?: string | null; onClose?: () => void }) {
   const t = useT()
   const { data, loading, error, reload } = useApi<Job[]>(siteId ? `/jobs?site_id=${siteId}` : '/jobs')
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState(openId)
+  useEffect(() => setOpen(openId), [openId])
   const onEvent = useCallback(
     (e: RtEvent) => {
       if ((e.type === 'job.created' || e.type === 'job.done' || e.type === 'job.state') && (!siteId || (e.data as Job).site_id === siteId)) reload()
@@ -281,7 +405,7 @@ export function JobsTable({ siteId }: { siteId?: string }) {
 
   if (loading && !data) return <Loading />
   if (error && !data) return <Alert>{error}</Alert>
-  if (!data?.length) return <EmptyState icon={<CircleDashed className="size-6" />} title={t('No activity yet')} description={t('Installs, website changes, SSL requests and other tasks appear here.')} />
+  if (!data?.length && !open) return <EmptyState icon={<CircleDashed className="size-6" />} title={t('No activity yet')} description={t('Installs, website changes, SSL requests and other tasks appear here.')} />
   return (
     <>
       <Table>
@@ -293,7 +417,7 @@ export function JobsTable({ siteId }: { siteId?: string }) {
           </tr>
         </thead>
         <tbody>
-          {data.map((j) => (
+          {(data ?? []).map((j) => (
             <tr key={j.id} {...rowProps(() => setOpen(j.id))}>
               <td>
                 <button type="button" className="text-left font-medium hover:text-primary-text" onClick={() => setOpen(j.id)}>
@@ -311,7 +435,13 @@ export function JobsTable({ siteId }: { siteId?: string }) {
           ))}
         </tbody>
       </Table>
-      <JobLogModal jobId={open} onClose={() => setOpen(null)} />
+      <JobLogModal
+        jobId={open}
+        onClose={() => {
+          setOpen(null)
+          onClose?.()
+        }}
+      />
     </>
   )
 }

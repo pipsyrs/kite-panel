@@ -10,7 +10,7 @@ import { domainError, emailError, mailLocalError, systemPasswordError } from '..
 import { bytes, dateTime } from '../lib/format'
 import type { Job } from '../lib/types'
 import { JobProgress, useOpenJobs } from '../components/jobs'
-import { ActionMenu, Alert, Badge, Button, CapacityBar, Card, CardHeader, ConfirmModal, CopyField, EmptyState, Field, Input, Loading, Modal, PageHeader, Select, Spinner, Table, Tabs, Textarea, useToast } from '../components/ui'
+import { ActionMenu, Alert, Badge, Button, CapacityBar, Card, CardHeader, ConfirmModal, CopyField, EmptyState, Field, Input, Loading, Modal, PageHeader, Select, Spinner, Table, Tabs, Textarea, useToast, buttonClass } from '../components/ui'
 import { tt, useT } from '../lib/i18n'
 
 interface Domain {
@@ -380,7 +380,7 @@ function SettingsTab({ data, status, onJob }: { data: MailData; status: Status |
 export default function Mail() {
   const t = useT()
   const { panelName } = useBranding()
-  useDocumentTitle('Mail', panelName)
+  useDocumentTitle(t('Mail'), panelName)
   const toast = useToast()
   const list = useApi<MailData>('/mail')
   const installed = !!list.data?.installed
@@ -744,7 +744,7 @@ function WebmailButton() {
   if (w.ready && w.port && w.path) {
     const url = `https://${location.hostname}:${w.port}${w.path}`
     return (
-      <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-surface-2" title={url}>
+      <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')} title={url}>
         {t('Webmail')} <ExternalLink className="size-3.5 text-subtle" aria-hidden />
       </a>
     )
@@ -752,7 +752,7 @@ function WebmailButton() {
   if (!can('apps.manage')) return null
   if (!w.installed) {
     return (
-      <Link to="/apps?install=roundcube" className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-surface-2">
+      <Link to="/apps?install=roundcube" className={buttonClass('secondary')}>
         {t('Add webmail')}
       </Link>
     )

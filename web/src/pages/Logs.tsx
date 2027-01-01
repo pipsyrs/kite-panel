@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Download, RefreshCw, Search, ShieldAlert, ShieldCheck, Users as UsersIcon } from 'lucide-react'
+import { Download, RefreshCw, ShieldAlert, ShieldCheck, Users as UsersIcon } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { bytes, dateTime } from '../lib/format'
 import type { AuditEntry } from '../lib/types'
-import { Alert, Badge, Button, Card, Checkbox, Input, LiveStamp, PageHeader, Select, Tabs } from '../components/ui'
+import { Alert, Badge, Button, Card, Checkbox, Input, LiveStamp, PageHeader, Select, Tabs, SearchInput, LogBox } from '../components/ui'
 import { DataTable, downloadCSV, FilterBar, LoadMore, Pager, type Column, wrapText } from '../components/datatable'
 import { ApiKeys } from '../components/apikeys'
 import { tt, useT } from '../lib/i18n'
@@ -132,15 +132,6 @@ function LevelBadge({ level }: { level?: string }) {
   return <Badge tone={tone}>{level}</Badge>
 }
 
-function SearchInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
-  return (
-    <div className="relative w-full sm:w-64">
-      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-      <Input aria-label={placeholder} className="pl-9" value={value} placeholder={placeholder ?? tt('Search')} onChange={(e) => onChange(e.target.value)} />
-    </div>
-  )
-}
-
 /** Debounces a text filter so typing does not fire a request per key. */
 function useDebounced<T>(v: T, ms = 350) {
   const [d, setD] = useState(v)
@@ -236,7 +227,7 @@ function PanelLogs() {
     <Card>
       <div className="border-b border-border p-4">
         <FilterBar>
-          <SearchInput value={q} onChange={setQ} placeholder={t('Search user, action, target, IP')} />
+          <SearchInput value={q} onChange={setQ} label={t('Search user, action, target, IP')} />
           <Select aria-label={t('Action')} className="w-full sm:w-44" value={action} onChange={(e) => setAction(e.target.value)}>
             {actionGroups.map((a) => (
               <option key={a.value} value={a.value}>
@@ -426,7 +417,7 @@ function SiteLogs() {
           </Select>
         </FilterBar>
         <FilterBar>
-          <SearchInput value={q} onChange={setQ} placeholder={t('Search in lines')} />
+          <SearchInput value={q} onChange={setQ} label={t('Search in lines')} />
           <Input aria-label={t('IP address')} className="w-full font-mono text-[13px] sm:w-44" value={ip} placeholder={t('IP address')} onChange={(e) => setIP(e.target.value.trim())} />
           {kind === 'access' && (
             <>
@@ -438,7 +429,7 @@ function SiteLogs() {
                   </option>
                 ))}
               </Select>
-              <Select aria-label={t('Method')} className="w-full sm:w-36" value={method} onChange={(e) => setMethod(e.target.value)}>
+              <Select aria-label={t('Method')} className="w-full sm:w-40" value={method} onChange={(e) => setMethod(e.target.value)}>
                 <option value="">{t('Any method')}</option>
                 {['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => (
                   <option key={m} value={m}>
@@ -489,15 +480,17 @@ function RawLines({ entries, loading }: { entries: LogEntry[]; loading: boolean 
   }, [entries])
   return (
     <div className="p-4">
-      <pre
+      <LogBox
+        wrap
         ref={box}
         onScroll={(e) => {
           const el = e.currentTarget
           atEnd.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 40
         }}
-        className="max-h-[560px] min-h-40 overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-term-fg">
+        className="max-h-[560px] min-h-40"
+      >
         {entries.length ? [...entries].reverse().map((e) => (e.time ? `${dateTime(e.time)}  ` : '') + (e.unit ? `${e.unit}: ` : '') + (e.message ?? e.raw ?? '')).join('\n') : loading ? tt('Loading…') : tt('No lines.')}
-      </pre>
+      </LogBox>
     </div>
   )
 }
@@ -642,7 +635,7 @@ function SourceLogs({ sourcesPath, logPath, header }: { sourcesPath: string | nu
               </option>
             ))}
           </Select>
-          <SearchInput value={q} onChange={setQ} placeholder={t('Search')} />
+          <SearchInput value={q} onChange={setQ} label={t('Search')} />
           {isJournal && (
             <Select aria-label={t('Minimum level')} className="w-full sm:w-40" value={level} onChange={(e) => setLevel(e.target.value)}>
               <option value="">{t('All levels')}</option>

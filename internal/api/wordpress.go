@@ -20,7 +20,7 @@ import (
 	"github.com/kitepanel/kitepanel/internal/vulndb"
 )
 
-// WP Toolkit: the WordPress websites found on the server. What each one says about itself is
+// The WordPress menu: the WordPress websites found on the server. What each one says about itself is
 // kept in the database, as asking takes PHP and a visit to wordpress.org.
 
 const (
@@ -89,6 +89,7 @@ type wpRow struct {
 	CheckedAt int64  `json:"checked_at"` // 0: not looked at yet
 	Checking  bool   `json:"checking,omitempty"`
 	Error     string `json:"error,omitempty"`
+	Missing   bool   `json:"missing,omitempty"` // set up for WordPress, but none was found in its folder
 }
 
 func wpSite(x *store.Site) spec.WPSite {
@@ -180,11 +181,38 @@ func (s *Server) listWP(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
+	// A website made for WordPress is listed here in any state: the website list leaves these out.
+	missing, err := s.wpMissing(ctx, userFrom(ctx), found)
+	if err != nil {
+		internalErr(w, r, err)
+		return
+	}
+	rows = append(rows, missing...)
+	slices.SortStableFunc(rows, func(a, b *wpRow) int { return cmp.Compare(a.Domain, b.Domain) })
 	s.startWPChecks(ctx, due)
 	for _, row := range rows {
 		row.Checking = s.wp.busy(row.ID)
 	}
 	writeJSON(w, 200, map[string]any{"sites": rows})
+}
+
+// wpMissing are the websites set up for WordPress that have none (yet): being installed, failed or emptied.
+func (s *Server) wpMissing(ctx context.Context, u *store.User, found map[string]protocol.WPFound) ([]*wpRow, error) {
+	allow, err := s.allowedSites(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	sites, err := s.userSites(ctx, allow)
+	if err != nil {
+		return nil, err
+	}
+	var out []*wpRow
+	for _, x := range sites {
+		if _, ok := found[x.ID]; !ok && x.Type == "php" && x.Preset == "wordpress" {
+			out = append(out, &wpRow{ID: x.ID, Domain: x.Domain, PHP: x.PHPVersion, Status: x.Status, Enabled: x.Enabled, SSL: x.SSL, SSLUntil: x.SSLExpiresAt, Missing: true})
+		}
+	}
+	return out, nil
 }
 
 func (s *Server) startWPChecks(ctx context.Context, sites []*store.Site) {

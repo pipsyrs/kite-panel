@@ -1,12 +1,12 @@
-import { useCallback, useState, type ReactNode } from 'react'
-import { Copy, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { timeRanges } from '../../lib/period'
+import { useTasks } from '../jobs'
+import { useState, type ReactNode } from 'react'
+import { Copy, Pencil, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../../lib/api'
 import { useApi } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
-import { useRealtimeEvent, type RtEvent } from '../../lib/realtime'
 import type { Job } from '../../lib/types'
-import { useOpenJobs } from '../jobs'
-import { Button, Checkbox, IconButton, LiveStamp, Modal, Segmented, Select, cx, useConfirm, useToast } from '../ui'
+import { Button, Checkbox, IconButton, LiveStamp, Modal, Segmented, Select, useConfirm, useToast, RefreshButton } from '../ui'
 import { countryName, flag } from '../worldmap'
 
 // Types and helpers shared by the WAF tabs.
@@ -146,14 +146,7 @@ export interface Actions {
   allow: (what: { ip?: string; url?: string }) => void
 }
 
-const ranges = [
-  { value: '1', label: '1h' },
-  { value: '24', label: '24h' },
-  { value: '168', label: '7d' },
-  { value: '720', label: '30d' },
-  { value: '2160', label: '90d' },
-  { value: '8760', label: '1y' },
-] as const
+const ranges = [...timeRanges, { value: '2160', label: '90d' }, { value: '8760', label: '1y' }]
 
 // Long ranges read days of logs on the server: refresh them less often.
 export const liveGaps = (hours: string, minGap: number) => (Number(hours) > 24 ? { minGap: Math.max(minGap, 15_000), every: 60_000 } : { minGap })
@@ -172,13 +165,11 @@ export function RangeBar({
   const t = useT()
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <Segmented label={t('Time range')} value={hours} onChange={setHours} options={ranges.map((r) => ({ value: r.value, label: r.label }))} />
+      <Segmented label={t('Time range')} value={hours} onChange={setHours} options={ranges} />
       <div className="flex items-center gap-3 text-xs text-muted">
         {stats.data?.approx && <span>{t('Over 10,000 matches: the newest 10,000 are listed. Narrow the time range or filter for older ones.')}</span>}
         {updatedAt !== undefined && <LiveStamp at={updatedAt} />}
-        <IconButton label={t('Refresh')} onClick={stats.reload}>
-          <RefreshCw className={cx('size-4', stats.loading && 'animate-spin')} />
-        </IconButton>
+        <RefreshButton loading={stats.loading} onClick={stats.reload} />
       </div>
     </div>
   )
@@ -187,32 +178,17 @@ export function RangeBar({
 export function useJob(onDone: () => void) {
   const t = useT()
   const toast = useToast()
-  const [ids] = useState(() => new Set<string>())
-  useRealtimeEvent(
-    useCallback(
-      (e: RtEvent) => {
-        if (e.type !== 'job.done') return
-        const j = e.data as Job
-        if (!ids.delete(j.id)) return
-        toast(j.status === 'success' ? 'ok' : 'danger', j.status === 'success' ? t('WAF updated') : j.error || t('The WAF update failed. See Activity.'))
-        onDone()
-      },
-      [ids, onDone, toast, t],
-    ),
-  )
-  const jobs = useOpenJobs()
+  const { start, running } = useTasks(onDone, { done: t('WAF updated'), failed: t('The WAF update failed. See Activity.') })
   const run = async (method: 'post' | 'put', url: string, body: object = {}) => {
     try {
-      const j = method === 'post' ? await api.post<Job>(url, body) : await api.put<Job>(url, body)
-      ids.add(j.id)
-      jobs.track(j)
+      await start(api[method]<Job>(url, body))
       return true
     } catch (e) {
       toast('danger', errorMessage(e))
       return false
     }
   }
-  return { run, running: jobs.running }
+  return { run, running }
 }
 
 export const useStats = (hours: string) => useApi<Stats>(`/waf/stats?hours=${hours}`)

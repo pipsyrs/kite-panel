@@ -122,6 +122,15 @@ func (s *Server) hostLabel(ctx context.Context) string {
 	return h
 }
 
+// announce tells the browsers about an alert; one of a website also goes to that website's users.
+func (s *Server) announce(a *store.Alert) {
+	ev := hub.Event{Type: "alert", AdminOnly: a.SiteID == nil, Data: a}
+	if a.SiteID != nil {
+		ev.SiteID = *a.SiteID
+	}
+	s.hub.Broadcast(ev)
+}
+
 // raise opens an alert for key unless one is already firing (then it may send a reminder).
 func (s *Server) raise(ctx context.Context, a store.Alert) {
 	if cur, err := s.store.FiringAlert(ctx, a.Key); err == nil {
@@ -137,7 +146,7 @@ func (s *Server) raise(ctx context.Context, a store.Alert) {
 		return
 	}
 	s.throttle(a.Key, 0)
-	s.hub.Broadcast(hub.Event{Type: "alert", AdminOnly: true, Data: a})
+	s.announce(&a)
 	s.deliver(ctx, &a, a.Level)
 }
 
@@ -151,7 +160,7 @@ func (s *Server) settle(ctx context.Context, key string) {
 		return
 	}
 	cur.Status = store.AlertResolved
-	s.hub.Broadcast(hub.Event{Type: "alert", AdminOnly: true, Data: cur})
+	s.announce(cur)
 	s.deliver(ctx, cur, "resolved")
 }
 
@@ -164,7 +173,7 @@ func (s *Server) event(ctx context.Context, a store.Alert, quiet time.Duration) 
 	if err := s.store.InsertAlert(ctx, &a); err != nil {
 		return
 	}
-	s.hub.Broadcast(hub.Event{Type: "alert", AdminOnly: true, Data: a})
+	s.announce(&a)
 	s.deliver(ctx, &a, a.Level)
 }
 
@@ -611,6 +620,16 @@ func (s *Server) noteRestoreIncomplete(ctx context.Context) {
 	}
 	s.event(ctx, store.Alert{Rule: "backup", Key: "restore:full", Level: "critical", Title: "Full restore incomplete",
 		Message: "The server was restored, but the panel could not read the report: restored websites and databases may be missing from its lists."}, 0)
+}
+
+// noteRootDropped warns that a website came back without the settings only an admin may give.
+func (s *Server) noteRootDropped(ctx context.Context, domain string) {
+	slog.Warn("restore: the backup is not from this panel, so its Nginx config and Docker access were left out", "site", domain)
+	if !s.alertRules(ctx).Backup {
+		return
+	}
+	s.event(ctx, store.Alert{Rule: "backup", Key: "restore:root:" + domain, Level: "warning", Title: "Restored without Nginx config: " + domain,
+		Message: "This panel did not make the backup, so its own Nginx config and Docker access were left out. Set them again on the website's page if you trust where it came from."}, 0)
 }
 
 func (s *Server) noteUpdate(ctx context.Context, version string) {

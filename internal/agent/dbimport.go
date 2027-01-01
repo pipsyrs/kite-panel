@@ -12,13 +12,17 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/kitepanel/kitepanel/internal/spec"
 )
 
 // Restores, website copies and imports load a dump as the database's own login, from a client
 // running as nobody: whatever the file holds (USE other_db, GRANT, psql's \! or \c) reaches
-// only that database. Full server restores load KitePanel's own dumps as the superuser.
+// only that database. Full server restores do not know the passwords: see importAsOwner.
+
+// importCred is the user the clients run as; tests replace it.
+var importCred = func() (*syscall.Credential, error) { return userCred("nobody") }
 
 // dbLogin is the database a dump goes into, with the login that may write it.
 type dbLogin struct {
@@ -56,7 +60,7 @@ func (e *Executor) checkLogin(ctx context.Context, l dbLogin) error {
 	if e.DryRun {
 		return nil
 	}
-	cred, err := userCred("nobody")
+	cred, err := importCred()
 	if err != nil {
 		return err
 	}
@@ -72,8 +76,9 @@ func (e *Executor) checkLogin(ctx context.Context, l dbLogin) error {
 	return nil
 }
 
-// importOwned loads a dump (.sql, .sql.gz or PostgreSQL .dump, by name) as the database's login.
-func (e *Executor) importOwned(ctx context.Context, l dbLogin, r io.Reader, name string) error {
+// importOwned loads a dump (.sql, .sql.gz or PostgreSQL .dump, by name) as the database's login;
+// extra are more options for the client.
+func (e *Executor) importOwned(ctx context.Context, l dbLogin, r io.Reader, name string, extra ...string) error {
 	if strings.HasSuffix(name, ".gz") {
 		gz, err := gzip.NewReader(r)
 		if err != nil {
@@ -84,6 +89,7 @@ func (e *Executor) importOwned(ctx context.Context, l dbLogin, r io.Reader, name
 	}
 	custom := l.Engine == "postgresql" && strings.HasSuffix(name, ".dump")
 	cmd, args, env := dbClientAs(l, custom)
+	args = append(extra, args...)
 	e.Log("$ " + cmd + " " + strings.Join(args, " ") + " < " + filepath.Base(name))
 	if e.DryRun {
 		return nil
@@ -91,7 +97,7 @@ func (e *Executor) importOwned(ctx context.Context, l dbLogin, r io.Reader, name
 	if l.Engine == "mysql" {
 		r = newMySQLSanitizer(skipSandboxLine(r))
 	}
-	cred, err := userCred("nobody")
+	cred, err := importCred()
 	if err != nil {
 		return err
 	}

@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { GitBranch, History, KeyRound, Link2, Rocket, Save, ScrollText, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useApi, useSavedForm } from '../lib/hooks'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import { ago, dateTime } from '../lib/format'
 import { DataTable } from './datatable'
-import { JobLogModal, JobStatusBadge, type OpenJobs } from './jobs'
+import { Elapsed, jobFinished, jobLogPath, JobStatusBadge, type OpenJobs } from './jobs'
 import { useT } from '../lib/i18n'
 import type { Job, Site } from '../lib/types'
-import { Alert, Button, Card, CardHeader, CopyField, EmptyState, Field, IconButton, Input, Loading, useConfirm, useToast } from './ui'
+import { Alert, Button, Card, CardHeader, CopyField, buttonClass, EmptyState, Field, Input, Loading, useConfirm, useToast } from './ui'
 
 interface GitSettings {
   repo: string
@@ -178,30 +179,11 @@ export function GitTab({ site, jobs, onJob, canEdit }: { site: Site; jobs: OpenJ
   )
 }
 
-const isRunning = (j: Job) => j.status === 'queued' || j.status === 'running' || j.status === 'paused'
-
-function seconds(n: number) {
-  const s = Math.max(0, Math.round(n))
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
-}
-
-/** Time a job took, counting up every second while it runs. */
-function Elapsed({ job }: { job: Job }) {
-  const running = isRunning(job)
-  const [now, setNow] = useState(() => Date.now() / 1000)
-  useEffect(() => {
-    if (!running) return
-    const id = setInterval(() => setNow(Date.now() / 1000), 1000)
-    return () => clearInterval(id)
-  }, [running])
-  return <span className="tabular-nums">{seconds((job.finished_at ?? (running ? now : job.created_at)) - job.created_at)}</span>
-}
-
-/** Recent deploys of this website with their status, live, and their logs. */
+/** Recent deploys of this website with their status, live. Their logs are in Activity. */
 function DeployHistory({ site }: { site: Site }) {
   const t = useT()
   const res = useApi<Job[]>(`/jobs?site_id=${site.id}&action=site.git_deploy`)
-  const [open, setOpen] = useState<string | null>(null)
+  const navigate = useNavigate()
   const reload = res.reload
   useRealtimeEvent(
     useCallback(
@@ -213,25 +195,18 @@ function DeployHistory({ site }: { site: Site }) {
     ),
   )
   const jobs = res.data ?? []
-  const current = jobs.find(isRunning)
-  const last = jobs.find((j) => !isRunning(j))
+  const current = jobs.find((j) => !jobFinished(j.status))
+  const last = jobs.find((j) => jobFinished(j.status))
   return (
     <Card>
       <CardHeader
         title={t('Deploy history')}
         description={
           current
-            ? t('A deploy is running. Open its log to follow each step.')
+            ? t('A deploy is running.')
             : last
               ? t('Last deploy {when}: {result}.', { when: ago(last.created_at), result: t(last.status === 'success' ? 'succeeded' : last.status === 'failed' ? 'failed' : 'stopped') })
-              : t('Each deploy, by hand or on push, is listed here with its log.')
-        }
-        actions={
-          current && (
-            <Button variant="secondary" icon={<ScrollText className="size-4" />} onClick={() => setOpen(current.id)}>
-              {t('Show log')}
-            </Button>
-          )
+              : t('Each deploy, by hand or on push, is listed here.')
         }
       />
       {res.error && !res.data ? (
@@ -246,7 +221,7 @@ function DeployHistory({ site }: { site: Site }) {
           rowKey={(j) => j.id}
           loading={res.loading}
           dense
-          onRowClick={(j) => setOpen(j.id)}
+          onRowClick={(j) => navigate(jobLogPath(j.id))}
           columns={[
             { key: 'status', header: 'Status', primary: true, cell: (j) => <JobStatusBadge status={j.status} /> },
             {
@@ -271,15 +246,14 @@ function DeployHistory({ site }: { site: Site }) {
               header: '',
               align: 'right',
               cell: (j) => (
-                <IconButton label={t('Show log')} onClick={() => setOpen(j.id)}>
-                  <ScrollText className="size-4" />
-                </IconButton>
+                <Link to={jobLogPath(j.id)} className={buttonClass('ghost', 'sm')}>
+                  <ScrollText className="size-4" aria-hidden /> {t('Log')}
+                </Link>
               ),
             },
           ]}
         />
       )}
-      <JobLogModal jobId={open} onClose={() => setOpen(null)} />
     </Card>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Ban, Download, Search, Trash2 } from 'lucide-react'
+import { Ban, Download, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../../lib/api'
 import { dateTime, duration } from '../../lib/format'
 import { useApi } from '../../lib/hooks'
@@ -9,7 +9,7 @@ import { ruleLabels } from '../../lib/waf'
 import { useWafLive } from '../../lib/wafLive'
 import { DataTable, Pager, wrapText, type Column } from '../datatable'
 import { Ranked } from '../stats'
-import { Alert, Badge, Button, Card, CardHeader, Checkbox, Field, Input, LiveStamp, Loading, Modal, Segmented, Select, buttonClass, useConfirm, useToast } from '../ui'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, Field, Input, LiveStamp, Loading, Modal, Segmented, Select, buttonClass, useConfirm, useToast, SearchInput } from '../ui'
 import { countryName } from '../worldmap'
 import { Ip, RangeBar, digits, liveGaps, useRuleName, useStats, type AutoBan, type TabProps, type WAFData, type WAFEvent } from './common'
 
@@ -35,15 +35,6 @@ export function Blockade(props: TabProps) {
       </div>
       {view === 'requests' ? <Requests {...props} /> : view === 'ips' ? <Addresses {...props} /> : <RuleHits {...props} />}
     </>
-  )
-}
-
-function SearchBox({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
-  return (
-    <div className="relative w-full sm:w-64">
-      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-      <Input type="search" aria-label={label} className="pl-9" placeholder={label} value={value} onChange={(e) => onChange(e.target.value)} />
-    </div>
   )
 }
 
@@ -156,7 +147,7 @@ function Requests({ data, hours, setHours, actions }: TabProps) {
               </option>
             ))}
           </Select>
-          <SearchBox label={t('Search IP, path or website')} value={input} onChange={setInput} />
+          <SearchInput label={t('Search IP, path or website')} value={input} onChange={setInput} />
           <div className="ml-auto flex flex-wrap items-center gap-3">
             <Checkbox label={t('Live')} checked={live} onChange={(e) => setLive(e.target.checked)} />
             <LiveStamp at={updatedAt} timeOnly />
@@ -285,7 +276,7 @@ function Addresses({ data, jobs }: TabProps) {
       <Card>
         <CardHeader title={t('Temporary blocks')} description={t('Addresses blocked by auto-ban or a traffic limit, kept for a year. Permanent blocks are in the Black & white list tab.')} actions={<LiveStamp at={updatedAt} />} />
         <div className="border-b border-border p-4">
-          <SearchBox label={t('Search IP or website')} value={input} onChange={setInput} />
+          <SearchInput label={t('Search IP or website')} value={input} onChange={setInput} />
         </div>
         {res.error && <Alert>{res.error}</Alert>}
         <DataTable rows={res.data?.bans ?? []} columns={cols} rowKey={(b) => `${b.ip}${b.since}`} loading={res.loading} empty={t('No address has been blocked yet.')} />

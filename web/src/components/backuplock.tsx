@@ -1,16 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Loader2 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { Include } from '../lib/backup'
-import { duration } from '../lib/format'
-import { tt, useT } from '../lib/i18n'
-import { laterStep, parseStep } from '../lib/jobstep'
+import { useT } from '../lib/i18n'
+import { stepTitle } from '../lib/jobstep'
 import { holdPage } from '../lib/page'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import type { Job } from '../lib/types'
-import { describeJob, useJobToast, useJobWatch, useOpenJobs } from './jobs'
-import { Button, ConfirmModal, Modal, ProgressBar, useToast } from './ui'
+import { describeJob, StepNote, useJobStep, useJobToast, useJobWatch, useOpenJobs } from './jobs'
+import { Button, ConfirmModal, Modal, TaskProgress, useToast } from './ui'
 
 export interface BackupRequest {
   kind: string
@@ -91,38 +89,17 @@ export function BackupLock({ children }: { children: ReactNode }) {
   )
 }
 
-// The agent names steps in English: "Website example.com" keeps its target.
-function stepTitle(s: string) {
-  const m = /^(Website|Database) (.+)$/.exec(s)
-  return m ? `${tt(m[1])} ${m[2]}` : tt(s)
-}
-
 function LockDialog({ job, restarting }: { job?: Job; restarting: boolean }) {
   const t = useT()
   const id = job?.id
-  const [live, setLive] = useState<string>()
   const toast = useToast()
   const [asking, setAsking] = useState(false)
   const [cancelled, setCancelled] = useState<string>()
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  useRealtimeEvent(
-    useCallback(
-      (e: RtEvent) => {
-        const d = e.data as { job_id?: string; line?: string }
-        if (e.type === 'job.log' && d.job_id === id && d.line?.startsWith('==> [')) setLive(d.line.slice(4))
-      },
-      [id],
-    ),
-  )
-  const step = restarting ? null : laterStep(parseStep(live), parseStep(job?.step))
+  const live = useJobStep(job)
+  const step = restarting ? null : live
   const restore = isRestore(job)
   const title = restore ? t('Restore in progress') : t('Backup in progress')
-  const pct = restarting ? 100 : Math.floor(step?.pct ?? 0)
-  const seconds = job ? Math.max(0, Math.floor(now / 1000 - job.created_at)) : 0
+  const pct = restarting ? 100 : (step?.pct ?? 0)
   const cancel = async () => {
     if (!id) return
     setCancelled(id) // stays until the task has ended
@@ -150,19 +127,12 @@ function LockDialog({ job, restarting }: { job?: Job; restarting: boolean }) {
       }
     >
       <div className="space-y-3">
-        <ProgressBar value={pct} label={title} />
-        <div className="flex items-start gap-2 text-sm">
-          <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary" aria-hidden />
-          <span className="min-w-0 flex-1 font-medium break-words" role="status">
-            {restarting ? tt(RESTART_STEP) : step ? stepTitle(step.title) : job?.status === 'queued' ? t('Waiting for another task to finish…') : restore ? t('Preparing the restore…') : t('Preparing the backup…')}
-          </span>
-          {step && <span className="text-muted tabular-nums">{pct}%</span>}
-        </div>
-        {step && (
-          <p className="text-xs text-muted tabular-nums">
-            {t('Step {n} of {total}', { n: step.n, total: step.total })} · {seconds < 60 ? t('{n} seconds', { n: seconds }) : duration(seconds)}
-          </p>
-        )}
+        <TaskProgress
+          value={pct}
+          label={title}
+          step={restarting ? t(RESTART_STEP) : step ? stepTitle(step.title, t) : job?.status === 'queued' ? t('Waiting for another task to finish…') : restore ? t('Preparing the restore…') : t('Preparing the backup…')}
+          note={job && step && <StepNote job={job} step={step} />}
+        />
         <p className="text-[13px] text-muted">{restore ? t('Please wait: the panel can be used again as soon as the restore is done. Do not turn off the server.') : t('Please wait: the panel can be used again as soon as the backup is done.')}</p>
       </div>
       <ConfirmModal

@@ -91,7 +91,7 @@ func (s *Server) siteBackupJob(ctx context.Context, strict bool, x *store.Site, 
 		if err := json.Unmarshal(j.Sites[0].Record, &b); err != nil {
 			return nil, err
 		}
-		j.Sites[0].Record, _ = json.Marshal(siteBundle{Site: b.Site})
+		j.Sites[0].Record, _ = json.Marshal(siteBundle{Site: b.Site, Seal: b.Seal})
 	}
 	if err := j.Validate(false); err != nil {
 		return nil, err

@@ -358,7 +358,7 @@ func TestGoodBots(t *testing.T) {
 	os.WriteFile(goodBotsConf, []byte(body), 0o644)
 	w := &wafBanner{}
 	w.loadGoodBots()
-	for _, ip := range []string{"66.249.64.5", "2001:4860:4801:10::1", "157.55.39.20", "17.241.208.170", "20.191.45.212"} {
+	for _, ip := range []string{"fe80::1%x 1; } #", "66.249.64.5", "2001:4860:4801:10::1", "157.55.39.20", "17.241.208.170", "20.191.45.212"} {
 		if !w.whitelisted(ip) {
 			t.Errorf("%s not recognised as a crawler", ip)
 		}

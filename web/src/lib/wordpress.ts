@@ -20,6 +20,8 @@ export interface WPRow {
   checked_at: number
   checking?: boolean
   error?: string
+  /** Set up for WordPress, but none was found: being installed, failed or emptied. */
+  missing?: boolean
 }
 
 export interface WPItem {

@@ -1,7 +1,7 @@
 /** Buttons, cards, badges and breadcrumbs. */
 import { type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { useT } from '../lib/i18n'
-import { ChevronRight, Loader2 } from 'lucide-react'
+import { ChevronRight, Loader2, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router'
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -50,6 +50,16 @@ export function Button({
   )
 }
 
+/** Reloads what is shown next to it; turns while it does. */
+export function RefreshButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
+  const t = useT()
+  return (
+    <IconButton label={t('Refresh')} onClick={onClick}>
+      <RefreshCw className={cx('size-4', loading && 'animate-spin')} />
+    </IconButton>
+  )
+}
+
 export function IconButton({ label, loading, disabled, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; loading?: boolean; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
@@ -82,7 +92,7 @@ export function CardHeader({ title, description, actions }: { title: ReactNode; 
         <h2 className="truncate text-[15px] font-semibold">{title}</h2>
         {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0 sm:flex-nowrap">{actions}</div>}
     </div>
   )
 }
@@ -94,10 +104,10 @@ export function Breadcrumbs({ items }: { items: { label: string; to?: string }[]
     <nav aria-label={t('Breadcrumb')} className="mb-4 min-w-0">
       <ol className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
         {items.map((it, i) => (
-          <li key={i} className={cx('flex min-w-0 items-center gap-1.5', !it.to && 'truncate')}>
+          <li key={i} className={cx('flex items-center gap-1.5', i === 0 ? 'shrink-0' : 'min-w-0')}>
             {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-subtle" aria-hidden />}
             {it.to ? (
-              <Link to={it.to} className="shrink-0 rounded hover:text-fg hover:underline">
+              <Link to={it.to} className="truncate rounded hover:text-fg hover:underline">
                 {it.label}
               </Link>
             ) : (
@@ -112,11 +122,15 @@ export function Breadcrumbs({ items }: { items: { label: string; to?: string }[]
   )
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+/** Top of a page; badge is the state of the one thing a detail page is about. */
+export function PageHeader({ title, badge, description, actions }: { title: string; badge?: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0">
-        <h1 className="text-[22px] font-semibold tracking-tight">{title}</h1>
+      <div className="min-w-0 grow basis-96">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="truncate text-[22px] font-semibold tracking-tight">{title}</h1>
+          {badge}
+        </div>
         {description && <p className="mt-1 text-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
