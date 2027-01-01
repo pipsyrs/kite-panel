@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowUpCircle, CheckCircle2, Circle, Download, Info, ListChecks, Loader2, PartyPopper, RefreshCw, RotateCcw, XCircle } from 'lucide-react'
+import { ArrowUpCircle, CheckCircle2, Circle, Download, Info, Loader2, RefreshCw, RotateCcw, XCircle, ArrowRight } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useApi } from '../lib/hooks'
 import { realtime, useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import { duration } from '../lib/format'
-import { Alert, Button, ConfirmModal, CopyField, Modal, ProgressBar, cx, useToast } from './ui'
-import { useT } from '../lib/i18n'
+import { Alert, Button, ConfirmModal, CopyField, Modal, ProgressBar, cx, useToast, Badge } from './ui'
+import { useT, tt } from '../lib/i18n'
 
 // One shared update check for the top-bar button and the banner. The panel caches it and
 // pushes "update.available" as soon as a release appears, so nothing is kept in the browser.
@@ -68,8 +68,7 @@ export function UpdateMenu() {
         )}
         aria-label={available ? t('Update available: {version}', { version: check?.release?.version }) : t('Panel version and updates')}
       >
-        {available ? <ArrowUpCircle className="size-3.5" aria-hidden /> : <Info className="size-3.5 sm:hidden" aria-hidden />}
-        {available && <span className="sm:hidden">{check?.release?.version}</span>}
+        {available ? <ArrowUpCircle className="size-4 sm:size-3.5" aria-hidden /> : <Info className="size-4 sm:hidden" aria-hidden />}
         <span className="hidden whitespace-nowrap sm:inline">{available ? t('Update {version}', { version: check?.release?.version }) : check?.current ? `v${check.current.replace(/^v/, '')}` : t('Updates')}</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={t('KitePanel updates')} description={t('Signed releases from GitHub. The panel restarts for a few seconds; websites keep running.')}>
@@ -121,38 +120,28 @@ function WhatsNew() {
   const res = useApi<{ current: string; releases: Release[] }>('/changelog')
   const [all, setAll] = useState(false)
   const list = res.data?.releases ?? []
+  if (!list.length) return null
   return (
-    <section aria-labelledby="whats-new" className="border-t border-border pt-4">
-      <h3 id="whats-new" className="mb-3 text-sm font-semibold">
+    <section aria-labelledby="whats-new">
+      <h3 id="whats-new" className="mb-2 text-sm font-semibold">
         {t('What’s new')}
       </h3>
-      <div className="space-y-5">
+      <ul className="divide-y divide-border rounded-xl border border-border">
         {(all ? list : list.slice(0, 1)).map((r) => (
-          <article key={r.version}>
-            <div className="mb-2 flex items-baseline gap-2">
+          <li key={r.version} className="px-4 py-3">
+            <div className="mb-2 flex items-center gap-2">
               <span className="font-semibold tabular-nums">v{r.version}</span>
-              {r.date && <span className="text-xs text-subtle">{r.date}</span>}
-              {r.version === res.data?.current && <span className="rounded bg-primary-soft px-1.5 text-[11px] text-primary-text">{t('Installed')}</span>}
+              {r.version === res.data?.current && <Badge tone="primary">{t('Installed')}</Badge>}
+              {r.date && <span className="ml-auto text-xs text-subtle">{r.date}</span>}
             </div>
-            {r.sections.map((sec) => (
-              <div key={sec.title} className="mb-2">
-                <div className={`text-xs font-semibold tracking-wide uppercase ${sectionTone[sec.title] ?? 'text-muted'}`}>{sec.title}</div>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-[13px] text-muted">
-                  {sec.items.map((it, i) => (
-                    <li key={i}>
-                      <Inline text={it} />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </article>
+            <NoteList sections={r.sections} />
+          </li>
         ))}
-      </div>
+      </ul>
       {list.length > 1 && (
-        <button type="button" className="mt-2 text-[13px] text-primary-text hover:underline" onClick={() => setAll((a) => !a)}>
+        <Button size="sm" variant="ghost" className="mt-2" onClick={() => setAll((a) => !a)}>
           {all ? t('Show less') : t('Show earlier versions ({v0})', { v0: list.length - 1 })}
-        </button>
+        </Button>
       )}
     </section>
   )
@@ -252,19 +241,60 @@ function waitForPanel(onStart?: () => void, onGiveUp?: () => void, onBack: () =>
   setTimeout(poll, 3000)
 }
 
-/** The changes in a release, from its notes (changelog form). */
-function ReleaseNotes({ release }: { release: NonNullable<UpdateInfo['release']> }) {
+/** From the installed version to the new one. */
+function VersionJump({ from, to }: { from: string; to: string }) {
   const t = useT()
-  const sections = parseNotes(release.notes ?? '')
+  const v = (s: string) => `v${s.replace(/^v/, '')}`
   return (
-    <div className="mt-3 max-h-[50vh] overflow-y-auto rounded-lg border border-border bg-surface p-3">
-      {sections.length ? <NoteList sections={sections} max={Infinity} /> : <p className="text-[13px] text-muted">{t('This release has no notes.')}</p>}
-      {release.url && (
-        <a href={release.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-[13px] text-primary-text underline">
-          {t('Release notes on GitHub')}
-        </a>
-      )}
+    <div className="flex items-center justify-center gap-5 rounded-xl bg-surface-2 px-4 py-3">
+      <div className="text-center">
+        <div className="text-xs text-muted">{t('Installed')}</div>
+        <div className="font-semibold tabular-nums">{v(from)}</div>
+      </div>
+      <ArrowRight className="size-4 shrink-0 text-subtle" aria-hidden />
+      <div className="text-center">
+        <div className="text-xs text-muted">{t('New')}</div>
+        <div className="font-semibold text-primary-text tabular-nums">{v(to)}</div>
+      </div>
     </div>
+  )
+}
+
+/** Asks before an update: both versions and what changes. */
+function UpdateDialog({ check, title, description, cancel, onCancel, onUpdate }: { check: UpdateInfo; title: string; description: string; cancel: string; onCancel: () => void; onUpdate: () => void }) {
+  const t = useT()
+  const rel = check.release
+  if (!rel) return null
+  const sections = parseNotes(rel.notes ?? '')
+  return (
+    <Modal
+      open
+      size="lg"
+      onClose={onCancel}
+      title={title}
+      description={description}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onCancel}>
+            {cancel}
+          </Button>
+          <Button icon={<Download className="size-4" />} disabled={!check.signed} onClick={onUpdate}>
+            {t('Update & restart')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <VersionJump from={check.current} to={rel.version} />
+        {major(rel.version) > major(check.current) && <Alert tone="warn">{t('Major update: read the release notes first; it may need manual steps.')}</Alert>}
+        {sections.length ? <NoteList sections={sections} /> : <p className="text-[13px] text-muted">{t('This release has no notes.')}</p>}
+        {rel.url && (
+          <a href={rel.url} target="_blank" rel="noopener noreferrer" className="inline-block text-[13px] text-primary-text underline">
+            {t('Release notes on GitHub')}
+          </a>
+        )}
+      </div>
+    </Modal>
   )
 }
 
@@ -289,32 +319,27 @@ function progressOf(step: StepKey, pct: number) {
   return sum
 }
 
-/**
- * Runs the update: a progress bar and the stages on top, every log line below like a
- * terminal. When the restarted panel answers, the page reloads by itself.
- */
+/** Runs the update and can start it again after it failed. */
 function UpdateRunner({ onClose }: { onClose: () => void }) {
+  const [attempt, setAttempt] = useState(0)
+  return <UpdateProgress key={attempt} onClose={onClose} onRetry={() => setAttempt((n) => n + 1)} />
+}
+
+/** The stages of the update with a progress bar. When the restarted panel answers, the page reloads by itself. */
+function UpdateProgress({ onClose, onRetry }: { onClose: () => void; onRetry: () => void }) {
   const t = useT()
-  const [lines, setLines] = useState<string[]>([])
   const [state, setState] = useState<'running' | 'restarting' | 'done' | 'failed'>('running')
   const [step, setStep] = useState<{ key: StepKey; pct: number }>({ key: 'check', pct: 0 })
+  const [error, setError] = useState('')
+  const [agentManual, setAgentManual] = useState(false)
   const [countdown, setCountdown] = useState(RELOAD_SECONDS)
-  const agentJob = useRef<string | null>(null)
-  const box = useRef<HTMLPreElement>(null)
   const started = useRef(false)
-  const add = useCallback((l: string) => setLines((x) => [...x, l]), [])
 
   useRealtimeEvent(
-    useCallback(
-      (e: RtEvent) => {
-        const d = (e.data ?? {}) as { line?: string; job_id?: string; id?: string; action?: string; step?: StepKey; pct?: number }
-        if (e.type === 'update.log' && d.line) add('$ ' + d.line)
-        else if (e.type === 'update.step' && d.step) setStep({ key: d.step, pct: d.pct ?? 0 })
-        else if (e.type === 'job.created' && d.action === 'agent.update') agentJob.current = d.id ?? null
-        else if (e.type === 'job.log' && d.line && d.job_id && d.job_id === agentJob.current) add('  ' + d.line)
-      },
-      [add],
-    ),
+    useCallback((e: RtEvent) => {
+      const d = (e.data ?? {}) as { step?: StepKey; pct?: number }
+      if (e.type === 'update.step' && d.step) setStep({ key: d.step, pct: d.pct ?? 0 })
+    }, []),
   )
 
   // This dialog already tells that the panel restarts.
@@ -326,74 +351,63 @@ function UpdateRunner({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (started.current) return
     started.current = true
+    const fail = (msg: string) => {
+      setError(msg)
+      setState('failed')
+    }
     api
-      .post('/system/update')
-      .then(() => {
+      .post<{ agent_manual?: boolean }>('/system/update')
+      .then((r) => {
+        setAgentManual(!!r.agent_manual)
         setState('restarting')
         setStep({ key: 'restart', pct: 0 })
-        add('$ ' + t('Waiting for the panel to come back…'))
         waitForPanel(
           undefined,
+          () => fail(t('The panel did not answer within 90 seconds. Check the server with: systemctl status kitepanel')),
           () => {
-            setState('failed')
-            add(t('The panel did not answer within 90 seconds. Check the server with: systemctl status kitepanel'))
-          },
-          async () => {
-            const v = await api
-              .get<SystemInfo>('/system/info')
-              .then((i) => i.version)
-              .catch(() => '')
-            add('$ ' + (v ? t('KitePanel {version} is running. Done.', { version: v }) : t('The panel is back. Done.')))
             setStep({ key: 'done', pct: 100 })
             setState('done')
           },
         )
       })
-      .catch((e) => {
-        setState('failed')
-        const msg = errorMessage(e)
-        setLines((x) => (x.some((l) => l.includes(msg)) ? x : [...x, t('Error: {msg}', { msg })]))
-      })
-  }, [add, t])
+      .catch((e) => fail(t(errorMessage(e))))
+  }, [t])
 
-  // Done: reload by itself after a short countdown.
+  // Done: reload by itself after a short countdown, unless there is something left to read.
   useEffect(() => {
-    if (state !== 'done') return
+    if (state !== 'done' || agentManual) return
     if (countdown <= 0) {
       location.reload()
       return
     }
     const id = setTimeout(() => setCountdown((c) => c - 1), 1000)
     return () => clearTimeout(id)
-  }, [state, countdown])
-
-  useEffect(() => {
-    box.current?.scrollTo(0, box.current.scrollHeight)
-  }, [lines])
+  }, [state, countdown, agentManual])
 
   const done = state === 'done'
   const failed = state === 'failed'
+  const installed = step.key === 'restart' // what fails now fails after the new version is in place
   const current = STEPS.findIndex((s) => s.key === step.key)
   const value = progressOf(step.key, step.pct)
   return (
     <Modal
       open
-      size="lg"
       keyboard={failed || done}
-      onClose={() => (done ? location.reload() : failed && onClose())}
+      onClose={failed ? onClose : done ? () => location.reload() : undefined}
       title={failed ? t('Update failed') : done ? t('KitePanel was updated') : state === 'restarting' ? t('Restarting KitePanel…') : t('Updating KitePanel…')}
-      description={
-        failed
-          ? t('The current version was kept.')
-          : done
-            ? t('Reloading the page in {n} s…', { n: Math.max(countdown, 0) })
-            : t('Keep this window open until the update finishes.')
-      }
+      description={failed ? (installed ? t('The new version is installed, but the panel does not answer yet.') : t('The current version was kept.')) : done ? (agentManual ? undefined : t('Reloading the page in {n} s…', { n: Math.max(countdown, 0) })) : t('Keep this window open until the update finishes.')}
       footer={
         failed ? (
-          <Button variant="secondary" onClick={onClose}>
-            {t('Close')}
-          </Button>
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              {t('Close')}
+            </Button>
+            {!installed && (
+              <Button icon={<RefreshCw className="size-4" />} onClick={onRetry}>
+                {t('Try again')}
+              </Button>
+            )}
+          </>
         ) : (
           done && (
             <Button icon={<RefreshCw className="size-4" />} onClick={() => location.reload()}>
@@ -403,47 +417,41 @@ function UpdateRunner({ onClose }: { onClose: () => void }) {
         )
       }
     >
-      <div className="mb-4">
-        <div className="mb-1.5 flex items-baseline justify-between text-[13px]">
-          <span className="font-medium">{failed ? t('Stopped') : done ? t('Done') : t(STEPS[Math.max(current, 0)].label)}</span>
-          <span className="tabular-nums text-muted">{Math.round(value)}%</span>
+      <div className="space-y-5">
+        <div className="flex items-center gap-3">
+          <div className="flex-1">
+            <ProgressBar value={value} label={t('Update progress')} tone={failed ? 'danger' : done ? 'ok' : 'primary'} />
+          </div>
+          <span className="w-10 text-right text-sm font-medium tabular-nums">{Math.round(value)}%</span>
         </div>
-        <ProgressBar value={value} label={t('Update progress')} tone={failed ? 'danger' : done ? 'ok' : 'primary'} />
-        <ol className="mt-3 grid grid-cols-1 gap-x-4 gap-y-1.5 text-[13px] sm:grid-flow-col sm:grid-rows-3">
+        <ol className="space-y-3 text-sm">
           {STEPS.map((s, i) => {
             const isDone = done || i < current
             const isNow = !done && i === current
             return (
-              <li key={s.key} className={cx('flex items-center gap-2', isDone ? 'text-fg' : isNow ? (failed ? 'text-danger-text' : 'font-medium text-fg') : 'text-subtle')}>
+              <li key={s.key} aria-current={isNow ? 'step' : undefined} className={cx('flex items-center gap-3', isNow ? (failed ? 'font-medium text-danger-text' : 'font-medium') : !isDone && 'text-subtle')}>
                 {isDone ? (
-                  <CheckCircle2 className="size-4 shrink-0 text-ok" aria-hidden />
+                  <CheckCircle2 className="size-5 shrink-0 text-ok-text" aria-hidden />
                 ) : isNow && failed ? (
-                  <XCircle className="size-4 shrink-0" aria-hidden />
+                  <XCircle className="size-5 shrink-0" aria-hidden />
                 ) : isNow ? (
-                  <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden />
+                  <Loader2 className="size-5 shrink-0 animate-spin text-primary" aria-hidden />
                 ) : (
-                  <Circle className="size-4 shrink-0" aria-hidden />
+                  <Circle className="size-5 shrink-0" aria-hidden />
                 )}
-                {t(s.label)}
-                {isNow && s.key === 'download' && !failed && <span className="tabular-nums text-muted">{step.pct}%</span>}
+                <span className="flex-1">{t(s.label)}</span>
+                {isNow && s.key === 'download' && !failed && <span className="font-normal text-muted tabular-nums">{step.pct}%</span>}
               </li>
             )
           })}
         </ol>
+        {failed && (
+          <Alert>
+            <span className="wrap-anywhere">{error}</span>
+          </Alert>
+        )}
+        {agentManual && <Alert tone="warn">{t('The server agent could not update itself. Open the version button in the top bar to see how to update it.')}</Alert>}
       </div>
-      <pre
-        ref={box}
-        role="log"
-        aria-live="polite"
-        className="h-[32vh] overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-term-fg"
-      >
-        {lines.map((l, i) => (
-          <div key={i} className={l.startsWith('Error') ? 'text-[#ff8a8a]' : l.startsWith('$') ? 'text-[#9fe3b4]' : undefined}>
-            {l}
-          </div>
-        ))}
-        {!failed && !done && <span className="animate-pulse">▍</span>}
-      </pre>
     </Modal>
   )
 }
@@ -467,76 +475,70 @@ function UpdatesPanel({ check }: { check: UpdateInfo | null }) {
   }
 
   const [step, setStep] = useState<'notes' | 'running' | null>(null)
-  const [showNotes, setShowNotes] = useState(false)
+  const latest = check && !check.error && !check.available
+  const facts: [string, string][] = info.data
+    ? [
+        [t('Server agent'), info.data.agent_version || t('Offline')],
+        [t('Platform'), `${info.data.go} · ${info.data.arch}`],
+        [t('Running for'), duration(info.data.uptime)],
+        [t('Source'), `github.com/${info.data.update_repo}`],
+      ]
+    : []
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="text-[13px] text-muted">{t('Installed version')}</div>
-          <div className="text-lg font-semibold tabular-nums">{info.data?.version ?? '…'}</div>
-          {info.data && (
-            <div className="text-xs text-subtle">
-              {t('{go} · {arch} · up {duration} · source github.com/{update_repo}', { go: info.data.go, arch: info.data.arch, duration: duration(info.data.uptime), update_repo: info.data.update_repo })}
+    <div className="space-y-5">
+      <div className="rounded-xl border border-border">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div>
+            <div className="text-[13px] text-muted">{t('Installed version')}</div>
+            <div className="mt-0.5 flex items-center gap-2">
+              <span className="text-xl font-semibold tabular-nums">{info.data ? `v${info.data.version.replace(/^v/, '')}` : '…'}</span>
+              {latest && <Badge tone="ok">{t('Up to date')}</Badge>}
             </div>
-          )}
-          {info.data?.agent_version && <div className="text-xs text-subtle">{t('Server agent {version}', { version: info.data.agent_version })}</div>}
-        </div>
-        <div className="flex gap-2">
-          <Button variant="secondary" icon={<RotateCcw className="size-4" />} onClick={() => setConfirm('rollback')}>
-            {t('Roll back')}
-          </Button>
+          </div>
           <Button variant="secondary" loading={checking} icon={<RefreshCw className="size-4" />} onClick={runCheck}>
             {t('Check for updates')}
           </Button>
         </div>
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-border px-4 py-3 text-[13px] sm:grid-cols-2">
+          {facts.map(([k, v]) => (
+            <div key={k} className="flex min-w-0 justify-between gap-3">
+              <dt className="shrink-0 text-muted">{k}</dt>
+              <dd className="truncate" title={v}>{v}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
+      {check?.available && check.release && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary-soft px-4 py-3">
+          <div className="flex items-center gap-2.5 font-medium text-primary-text">
+            <ArrowUpCircle className="size-5 shrink-0" aria-hidden />
+            {t('Version {version} is available', { version: check.release.version })}
+          </div>
+          <Button icon={<Download className="size-4" />} disabled={!check.signed} onClick={() => setStep('notes')}>
+            {t('View and update')}
+          </Button>
+        </div>
+      )}
       {info.data && <AgentStatus info={info.data} reload={info.reload} />}
       {info.data && !info.data.signed_updates && <Alert tone="warn">{t('This is an unsigned development build, so self-update is disabled. Official release builds verify every update with an ed25519 signature.')}</Alert>}
       {check?.error && <Alert tone="warn">{check.error}</Alert>}
-      {check && !check.error && !check.available && <Alert tone="ok">{t('You are on the latest version.')}</Alert>}
-      {check?.available && check.release && (
-        <div className="rounded-lg border border-primary-soft-2 bg-primary-soft p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="font-semibold">{t('Version {version} is available', { version: check.release.version })}</div>
-              {major(check.release.version) > major(check.current) && (
-                <div className="text-[13px] text-warn-text">{t('Major update: read the release notes first; it may need manual steps.')}</div>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" icon={<ListChecks className="size-4" />} onClick={() => setShowNotes((v) => !v)}>
-                {showNotes ? t('Hide changes') : t('What’s changed')}
-              </Button>
-              <Button icon={<Download className="size-4" />} disabled={!check.signed} onClick={() => setStep('notes')}>
-                {t('Update now')}
-              </Button>
-            </div>
-          </div>
-          {showNotes && <ReleaseNotes release={check.release} />}
-        </div>
-      )}
       <WhatsNew />
-      {check?.release && (
-        <Modal
-          open={step === 'notes'}
-          onClose={() => setStep(null)}
-          size="lg"
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+        <p className="text-[13px] text-muted">{t('Problems after an update? Go back to the version before it.')}</p>
+        <Button size="sm" variant="secondary" icon={<RotateCcw className="size-4" />} onClick={() => setConfirm('rollback')}>
+          {t('Roll back')}
+        </Button>
+      </div>
+      {step === 'notes' && check?.release && (
+        <UpdateDialog
+          check={check}
           title={t('Update KitePanel to {version}?', { version: check.release.version })}
-          description={t('Read what changes first. The server agent is updated first, then the panel restarts for a few seconds. Websites keep running.')}
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setStep(null)}>
-                {t('Cancel')}
-              </Button>
-              <Button icon={<Download className="size-4" />} onClick={() => setStep('running')}>
-                {t('Update & restart')}
-              </Button>
-            </>
-          }
-        >
-          <ReleaseNotes release={check.release} />
-        </Modal>
+          description={t('The server agent is updated first, then the panel restarts for a few seconds. Websites keep running.')}
+          cancel={t('Cancel')}
+          onCancel={() => setStep(null)}
+          onUpdate={() => setStep('running')}
+        />
       )}
       {step === 'running' && <UpdateRunner onClose={() => setStep(null)} />}
       <ConfirmModal
@@ -575,27 +577,21 @@ export function parseNotes(md: string): NoteSection[] {
   return out.filter((s) => s.items.length)
 }
 
-function NoteList({ sections, max = 6 }: { sections: NoteSection[]; max?: number }) {
-  let left = max
+function NoteList({ sections }: { sections: NoteSection[] }) {
   return (
-    <div className="mt-2 space-y-2">
-      {sections.map((sec) => {
-        if (left <= 0) return null
-        const items = sec.items.slice(0, left)
-        left -= items.length
-        return (
-          <div key={sec.title}>
-            {sec.title && <div className={`text-[11px] font-semibold tracking-wide uppercase ${sectionTone[sec.title] ?? 'text-muted'}`}>{sec.title}</div>}
-            <ul className="mt-0.5 list-disc space-y-0.5 pl-5 text-[13px] text-muted">
-              {items.map((it, i) => (
-                <li key={i}>
-                  <Inline text={it} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        )
-      })}
+    <div className="space-y-3">
+      {sections.map((sec) => (
+        <div key={sec.title}>
+          {sec.title && <div className={cx('text-[11px] font-semibold tracking-wide uppercase', sectionTone[sec.title] ?? 'text-muted')}>{tt(sec.title)}</div>}
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-[13px] text-muted">
+            {sec.items.map((it, i) => (
+              <li key={i}>
+                <Inline text={it} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   )
 }
@@ -620,13 +616,15 @@ export function UpdateBanner() {
   const [closed, setClosed] = useState('') // version closed on this page
   const [seen, setSeen] = useState(() => localStorage.getItem(SEEN_KEY))
   const current = changelog.data?.current
+  const notes = changelog.data?.releases.find((r) => r.version === current)
 
   useEffect(() => {
-    if (current && seen === null) {
-      localStorage.setItem(SEEN_KEY, current) // first visit: nothing to announce
+    // First visit, or a release without notes: nothing to announce.
+    if (current && (seen === null || (seen !== current && !notes))) {
+      localStorage.setItem(SEEN_KEY, current)
       setSeen(current)
     }
-  }, [current, seen])
+  }, [current, seen, notes])
 
   const rel = allowed && check?.available ? check.release : undefined
   const version = rel?.version ?? ''
@@ -641,35 +639,18 @@ export function UpdateBanner() {
     const later = () => setClosed(rel.version)
     if (open) return <UpdateRunner onClose={() => setOpen(false)} />
     return (
-      <Modal
-        open
-        size="lg"
-        onClose={later}
+      <UpdateDialog
+        check={check!}
         title={t('KitePanel {version} is available', { version: rel.version })}
         description={t('Here is what changes. Update now, or later from the version button in the top bar; this reminder comes back tomorrow.')}
-        footer={
-          <>
-            <Button variant="secondary" onClick={later}>
-              {t('Later')}
-            </Button>
-            <Button icon={<Download className="size-4" />} disabled={!check?.signed} onClick={() => setOpen(true)}>
-              {t('Update & restart')}
-            </Button>
-          </>
-        }
-      >
-        <div className="flex items-start gap-3">
-          <ArrowUpCircle className="mt-3 size-5 shrink-0 text-primary-text" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <ReleaseNotes release={rel} />
-          </div>
-        </div>
-      </Modal>
+        cancel={t('Later')}
+        onCancel={later}
+        onUpdate={() => setOpen(true)}
+      />
     )
   }
 
-  if (current && seen && seen !== current) {
-    const notes = changelog.data?.releases.find((r) => r.version === current)
+  if (current && notes && seen && seen !== current) {
     const ok = () => {
       localStorage.setItem(SEEN_KEY, current)
       setSeen(current)
@@ -683,10 +664,7 @@ export function UpdateBanner() {
         description={t('What’s new in this version.')}
         footer={<Button onClick={ok}>{t('Got it')}</Button>}
       >
-        <div className="flex items-start gap-3">
-          <PartyPopper className="mt-1 size-5 shrink-0 text-ok-text" aria-hidden />
-          <div className="max-h-[55vh] min-w-0 flex-1 overflow-y-auto">{notes ? <NoteList sections={notes.sections} max={Infinity} /> : <p className="text-[13px] text-muted">{t('This release has no notes.')}</p>}</div>
-        </div>
+        <NoteList sections={notes.sections} />
       </Modal>
     )
   }

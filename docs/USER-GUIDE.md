@@ -28,7 +28,7 @@ server's IP address. This can take a few minutes up to some hours.
 
 | Type | For |
 |---|---|
-| PHP | Laravel (installed for you, with a database), or your own PHP files. Add WordPress in **WP Toolkit** |
+| PHP | Laravel (installed for you, with a database), or your own PHP files. Add WordPress in the **WordPress** menu |
 | Static | HTML, CSS and JavaScript files |
 | Reverse proxy | a program that already listens on a port of this server |
 | Node.js, Python, Go | your own app; KitePanel starts it and keeps it running |
@@ -48,7 +48,8 @@ Deleting a website asks whether its files and databases go too. Make a backup fi
 
 ## WordPress
 
-**WP Toolkit** lists every WordPress website on the server, also ones you uploaded yourself. They stay under **Websites** too.
+The **WordPress** menu lists every WordPress website on the server, also ones you uploaded yourself. Each website is in one menu only, so these are not
+listed under **Websites**. Their domain, SSL, PHP and other settings are under **Website settings** in the menu of the website.
 
 - **Add WordPress** makes the website and its database and installs WordPress.
 - **Log in** opens wp-admin signed in. The address works once, for one minute.
@@ -61,12 +62,12 @@ Deleting a website asks whether its files and databases go too. Make a backup fi
 A backup is made before every update, delete and data copy. If that is not possible, for example because the database
 is not in the panel, nothing is changed. These backups stay under **Backups** until you delete them. To go back, choose **Restore** in the menu of the website.
 
-**WordPress does not load after a change?** Open the website in WP Toolkit. It names the plugin or theme that breaks it,
+**WordPress does not load after a change?** Open the website in the **WordPress** menu. It names the plugin or theme that breaks it,
 and you can turn it off there.
 
 ### WordPress on other servers
 
-**WP Toolkit → Other servers** manages websites that do not run on this server. They need HTTPS. Choose **Connect website**:
+**WordPress → Other servers** manages websites that do not run on this server. They need HTTPS. Choose **Connect website**:
 
 - **Connection code**: download the plugin there, install and activate it in WordPress, open **Settings → KitePanel**,
   create a code and paste it in the panel. The code works once, for 30 minutes.
@@ -161,6 +162,8 @@ need, open the request under **Blockade** and choose
 ## Monitoring and alerts
 
 **Monitoring** shows how busy the server was. Drag over a chart to zoom in.
+
+The **bell** in the top bar lists alerts and finished tasks of the last 7 days as they happen. Click one to read more.
 
 **Settings → Notifications** sends alerts by email, Telegram or webhook: for example when the disk is almost full, a
 service stops, or a certificate is about to expire. **Uptime checks** (search with Ctrl+K) test whether your websites

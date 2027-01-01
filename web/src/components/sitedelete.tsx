@@ -12,7 +12,7 @@ import { useJobWatch } from './jobs'
  * The dialog closes once the delete is queued; a toast reports the result when the job ends
  * (realtime, with a poll as fallback), and onDeleted runs only after success.
  */
-export function DeleteSiteModal({ site, onClose, onDeleted }: { site: Site; onClose: () => void; onDeleted: () => void }) {
+export function DeleteSiteModal({ site, onClose, onDeleted }: { site: Pick<Site, 'id' | 'domain'>; onClose: () => void; onDeleted: () => void }) {
   const t = useT()
   const { can, me } = useAuth()
   const toast = useToast()

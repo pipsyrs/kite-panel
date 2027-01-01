@@ -3,6 +3,7 @@ import { RepairMenu } from '../components/repair'
 import { RestartMenu } from '../components/restart'
 import { CleanMenu } from '../components/cleanup'
 import { ClaudeMenu } from '../components/claude'
+import { NotificationsMenu } from '../components/notifications'
 import { DownloadsMenu } from '../components/downloads'
 import { BackupLock } from '../components/backuplock'
 import { ErrorBoundary } from '../components/errorboundary'
@@ -13,7 +14,7 @@ import { useAuth } from '../lib/auth'
 import { navGroups } from './nav'
 import { CommandPalette } from '../components/commandpalette'
 import { languages, useI18n, useT } from '../lib/i18n'
-import { useApi } from '../lib/hooks'
+import { useApi, usePopover } from '../lib/hooks'
 import { useBranding } from '../lib/branding'
 import { useRealtime } from '../lib/realtime'
 import { api } from '../lib/api'
@@ -141,18 +142,7 @@ function UserMenu() {
   const { me, logout } = useAuth()
   const t = useT()
   const navigate = useNavigate()
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [])
+  const { ref, open, setOpen } = usePopover<HTMLDivElement>()
   if (!me) return null
   return (
     <div className="relative" ref={ref}>
@@ -313,6 +303,7 @@ export function AppLayout() {
           <LiveIndicator />
           <ClaudeMenu />
           <UpdateMenu />
+          <NotificationsMenu />
           <DownloadsMenu />
           <RepairMenu />
           <CleanMenu />

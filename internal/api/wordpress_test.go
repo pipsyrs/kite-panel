@@ -111,6 +111,27 @@ func TestWPChange(t *testing.T) {
 	}
 }
 
+// A website made for WordPress is listed also while it holds none: the website list leaves it out.
+func TestWPListMissing(t *testing.T) {
+	p, _, sites, _ := wpPanel(t, auth.RoleAdmin)
+	x := sites[2] // plain.test
+	x.Preset = "wordpress"
+	if err := p.st.UpdateSite(context.Background(), x); err != nil {
+		t.Fatal(err)
+	}
+	rec, m := p.do("GET", "/api/wordpress", nil)
+	l, _ := m["sites"].([]any)
+	if rec.Code != 200 || len(l) != 3 {
+		t.Fatal(rec.Code, m)
+	}
+	for _, r := range l {
+		row := r.(map[string]any)
+		if missing, _ := row["missing"].(bool); missing != (row["domain"] == "plain.test") {
+			t.Errorf("%v", row)
+		}
+	}
+}
+
 func TestWPAccess(t *testing.T) {
 	p, _, sites, _ := wpPanel(t, auth.RoleDeveloper)
 	if err := p.st.SetUserSites(context.Background(), p.u.ID, []string{sites[0].ID}); err != nil {

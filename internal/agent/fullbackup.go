@@ -735,9 +735,7 @@ func (e *Executor) restoreFullSite(ctx context.Context, s spec.FullSite, r io.Re
 // replaceFullDatabase imports a dump over the current contents, which come back if it fails. With
 // keep they stay as a backup of their own.
 func (e *Executor) replaceFullDatabase(ctx context.Context, b spec.BackupJob, r io.Reader, label string, keep bool) error {
-	load := func(ctx context.Context, r io.Reader, name string) error {
-		return e.importSuperuser(ctx, b, r, name) // the archive is trusted like the configs it holds
-	}
+	load := func(ctx context.Context, r io.Reader, name string) error { return e.importAsOwner(ctx, b, r, name) }
 	const notSaved = "the current contents could not be saved first, so nothing was changed"
 	if keep {
 		prev, err := e.safetyCopy(ctx, b)
@@ -745,6 +743,9 @@ func (e *Executor) replaceFullDatabase(ctx context.Context, b spec.BackupJob, r 
 			return errors.New(notSaved)
 		}
 		return e.replaceDatabase(ctx, b, r, label, prev, load)
+	}
+	if b.Engine == "postgresql" { // keeps them in place
+		return e.replacePostgres(ctx, b, r, label, load)
 	}
 	dir, err := os.MkdirTemp(e.backupBase(), ".db-")
 	if err != nil {

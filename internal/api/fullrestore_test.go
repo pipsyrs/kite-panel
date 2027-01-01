@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/kitepanel/kitepanel/internal/auth"
 	"github.com/kitepanel/kitepanel/internal/secure"
 	"github.com/kitepanel/kitepanel/internal/spec"
 	"github.com/kitepanel/kitepanel/internal/store"
@@ -164,5 +165,42 @@ func TestFullRestoreDatabaseRow0191(t *testing.T) {
 	d, err := st.DatabaseByID(ctx, "01a25e14-0000-7000-8000-000000000001")
 	if err != nil || d.Note != "n" {
 		t.Fatalf("database: %+v %v", d, err)
+	}
+}
+
+// A website backup may come from anyone: what reaches beyond the website's user only comes back
+// when this panel wrote it.
+func TestSiteRestoreDropsForeignRootSettings(t *testing.T) {
+	for _, foreign := range []bool{false, true} {
+		p := newTestPanel(t, auth.RoleAdmin)
+		s, st := p.s, p.st
+		ctx := context.Background()
+		site := &store.Site{Domain: "a.com", Type: "static", Enabled: true, UploadMB: 64}
+		if err := st.CreateSite(ctx, site); err != nil {
+			t.Fatal(err)
+		}
+		site.DockerAccess = true
+		_ = st.UpdateSite(ctx, site)
+		_ = st.SetSiteNginx(ctx, site.ID, "server { root /; }")
+		_ = st.SetSiteSnippet(ctx, site.ID, "location /x { alias /root/; }")
+		j := spec.FullBackupJob{Sites: []spec.FullSite{{Domain: "a.com", User: site.SysUser}}}
+		maker := s
+		if foreign {
+			other, _ := secure.LoadSealer(t.TempDir())
+			maker = &Server{store: st, sealer: other}
+		}
+		maker.panelRows(ctx, &j, []string{site.ID}, nil)
+		_ = st.DeleteSite(ctx, site.ID)
+		raw, _ := json.Marshal(map[string]any{"sites": j.Sites, "domain": "a.com", "cert": true})
+		if err := s.fullRestoreDone(ctx, raw); err != nil {
+			t.Fatal(err)
+		}
+		got, err := st.SiteByID(ctx, site.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept := got.NginxConf != "" && got.NginxSnippet != "" && got.DockerAccess; kept == foreign {
+			t.Errorf("foreign %v: nginx %q, snippet %q, docker %v", foreign, got.NginxConf, got.NginxSnippet, got.DockerAccess)
+		}
 	}
 }

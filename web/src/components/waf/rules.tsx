@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react'
 import { useT } from '../../lib/i18n'
 import { useWafLive } from '../../lib/wafLive'
 import { DataTable, wrapText, type Column } from '../datatable'
-import { Alert, Badge, Button, Card, CardHeader, Checkbox, Field, IconButton, Input, LiveStamp, Segmented, Select, Switch } from '../ui'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, Field, IconButton, Input, LiveStamp, Segmented, Select, Switch, SearchInput } from '../ui'
 import { countryName, flag } from '../worldmap'
 import { RuleActions, RuleModal, SitePicker, SitesCell, StatusSelect, digits, newId, statusLabel, useRules, useStats, type Cond, type CustomRule, type Limit, type RegionRule, type TabProps } from './common'
 
@@ -45,7 +45,7 @@ function CountryPicker({ value, onChange }: { value: string[]; onChange: (v: str
           ))}
         </div>
       )}
-      <Input type="search" aria-label={t('Search countries')} placeholder={t('Search countries')} value={q} onChange={(e) => setQ(e.target.value)} className="sm:w-72" />
+      <SearchInput label={t('Search countries')} className="w-full sm:w-72" value={q} onChange={setQ} />
       <div className="grid max-h-52 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
         {shown.map((c) => (
           <Checkbox key={c} label={`${flag(c)} ${countryName(c)}`} checked={value.includes(c)} onChange={() => toggle(c)} />

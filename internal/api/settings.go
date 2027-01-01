@@ -259,10 +259,8 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 	defer s.updating.Store(false)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
-	// Every stage goes to the browser as it happens; the update dialog shows them as a terminal.
-	logf := func(line string) {
-		s.hub.Broadcast(hub.Event{Type: "update.log", AdminOnly: true, Data: map[string]string{"line": line}})
-	}
+	// Every stage goes to the panel's log; the browser gets the steps for its progress bar.
+	logf := func(line string) { slog.Info("update", "step", line) }
 	// step drives the progress bar: check, agent, download (pct), install, restart.
 	step := func(name string, pct int) {
 		s.hub.Broadcast(hub.Event{Type: "update.step", AdminOnly: true, Data: map[string]any{"step": name, "pct": pct}})
@@ -303,7 +301,7 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.updater.ApplyLog(ctx, rel, logf, step); err != nil {
 		slog.Error("update failed", "err", err)
-		fail(500, "update failed, the current version was kept (see panel log)")
+		fail(500, "update failed: "+err.Error())
 		return
 	}
 	s.audit(r, "panel.updated", s.version+" -> "+rel.Version)

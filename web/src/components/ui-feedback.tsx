@@ -110,14 +110,47 @@ export function LiveStamp({ at, paused, timeOnly: bare }: { at: number; paused?:
   )
 }
 
-/** Task progress (0–100): primary while running, green when done, red when it failed. */
-export function ProgressBar({ value, label, tone = 'primary' }: { value: number; label: string; tone?: 'primary' | 'ok' | 'danger' }) {
-  const v = Math.max(0, Math.min(100, value))
+/** Task progress (0–100): primary while running, green when done, red when it failed. Without a value it only shows that it runs. */
+export function ProgressBar({ value, label, tone = 'primary' }: { value?: number; label: string; tone?: 'primary' | 'ok' | 'danger' }) {
   const fill = { primary: 'bg-primary', ok: 'bg-ok', danger: 'bg-danger' }[tone]
+  if (value === undefined)
+    return (
+      <div className="h-2 overflow-hidden rounded-full bg-primary-soft-2" role="progressbar" aria-label={label}>
+        <div className={cx('kp-indeterminate h-full w-1/3 rounded-full', fill)} />
+      </div>
+    )
+  const v = Math.max(0, Math.min(100, value))
   return (
     <div className="h-2 overflow-hidden rounded-full bg-primary-soft-2" role="progressbar" aria-label={label} aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
       <div className={cx('h-full rounded-full transition-[width] duration-500 ease-out', fill)} style={{ width: `${v}%` }} />
     </div>
+  )
+}
+
+/** What a task is doing now: a bar with the current step under it. Every dialog that waits for work uses this. */
+export function TaskProgress({ value, label, step, note, tone = 'primary' }: { value?: number; label: string; step: ReactNode; note?: ReactNode; tone?: 'primary' | 'ok' | 'danger' }) {
+  const Icon = { primary: Loader2, ok: CheckCircle2, danger: XCircle }[tone]
+  return (
+    <div className="space-y-3">
+      <ProgressBar value={value} label={label} tone={tone} />
+      <div className="flex items-start gap-2 text-sm">
+        <Icon className={cx('mt-0.5 size-4 shrink-0', { primary: 'animate-spin text-primary', ok: 'text-ok-text', danger: 'text-danger-text' }[tone])} aria-hidden />
+        <span className="min-w-0 flex-1 font-medium wrap-anywhere" role="status">
+          {step}
+        </span>
+        {value !== undefined && <span className="text-muted tabular-nums">{Math.floor(value)}%</span>}
+      </div>
+      {note && <p className="text-xs text-muted tabular-nums">{note}</p>}
+    </div>
+  )
+}
+
+/** Lines of a log or a command, in the terminal's colours. */
+export function LogBox({ children, wrap, className, ...rest }: { wrap?: boolean } & React.ComponentProps<'pre'>) {
+  return (
+    <pre {...rest} className={cx('overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed text-term-fg', wrap ? 'break-all whitespace-pre-wrap' : 'whitespace-pre', className)}>
+      {children}
+    </pre>
   )
 }
 

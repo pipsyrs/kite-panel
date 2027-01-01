@@ -30,7 +30,7 @@ export const navGroups: { label?: string; items: NavItem[] }[] = [
     items: [
       { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
       { to: '/websites', label: 'Websites', icon: Globe },
-      { to: '/wordpress', label: 'WP Toolkit', icon: Newspaper, perm: 'sites.manage' },
+      { to: '/wordpress', label: 'WordPress', icon: Newspaper, perm: 'sites.manage' },
       { to: '/databases', label: 'Databases', icon: Database },
       { to: '/ftp', label: 'FTP', icon: FolderUp },
       { to: '/mail', label: 'Mail', icon: Mail, perm: 'mail.manage' },

@@ -38,7 +38,7 @@ export function UpdatesBanner({ info: i, busy, onUpdate }: { info: WPInfo; busy:
         <span>
           {t(due > 1 ? '{n} updates available.' : '{n} update available.', { n: due })} {i.new && t('WordPress {old} → {new}.', { old: i.version, new: i.new })}
         </span>
-        <span className="flex gap-2">
+        <span className="flex flex-wrap gap-2">
           {i.new && (
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => onUpdate([{ do: 'update', kind: 'core' }], 'WordPress')}>
               {t('Update WordPress only')}

@@ -196,3 +196,62 @@
     display: none;
   }
 }
+
+/* Progress of a task that cannot say how far it is. */
+@keyframes kp-indeterminate {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 300% 0;
+  }
+}
+.kp-indeterminate {
+  animation: kp-indeterminate 1.4s ease-in-out infinite;
+}
+
+/* Plain tables on phones: one card per row instead of scrolling sideways. */
+@media (max-width: 39.99rem) {
+  .kp-table,
+  .kp-table tbody {
+    display: block;
+  }
+  .kp-table thead {
+    display: none;
+  }
+  .kp-table tbody tr {
+    display: block;
+    padding: 0.75rem 1.25rem;
+  }
+  .kp-table tbody tr:first-child {
+    border-top: 0;
+  }
+  .kp-table tbody td:not(.hidden) {
+    display: block;
+    position: relative;
+    padding: 0.125rem 0 0.125rem 7rem;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .kp-table tbody td:first-child,
+  .kp-table tbody td[data-label='']:not(.hidden) {
+    padding-left: 0;
+  }
+  .kp-table tbody td:last-child[data-label='']:not(.hidden) {
+    text-align: right;
+  }
+  .kp-table tbody td:not(:first-child)::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--kp-muted);
+  }
+}
+
+/* Browsers never make a fieldset narrower than its content, which pushes forms out of a phone. */
+fieldset {
+  min-width: 0;
+}

@@ -263,6 +263,9 @@ func (s *Store) JobByID(ctx context.Context, id string) (*Job, error) {
 	if fin.Valid {
 		j.FinishedAt = &fin.Int64
 	}
+	if JobOpen(j.Status) {
+		j.Step = lastStep(j.Output)
+	}
 	return j, nil
 }
 

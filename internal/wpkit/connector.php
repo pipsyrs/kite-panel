@@ -262,7 +262,7 @@ final class KitePanel_Connector {
         echo '<div class="wrap"><h1>KitePanel</h1>';
         if (strpos(site_url(), 'https://') !== 0) echo '<div class="notice notice-error"><p>This website needs HTTPS first: its address must start with https://.</p></div>';
         if (!empty($o['key'])) echo '<p>Connected to <strong>' . esc_html($o['panel']) . '</strong> since ' . esc_html(wp_date(get_option('date_format'), $o['since'])) . '.</p>';
-        else echo '<p>Not connected yet. Create a code and paste it in your panel: WP Toolkit, Other servers, Connect website.</p>';
+        else echo '<p>Not connected yet. Create a code and paste it in your panel: WordPress, Other servers, Connect website.</p>';
         if ($code) echo '<p><label for="kp-code"><strong>Connection code</strong></label></p><p><textarea id="kp-code" class="large-text code" rows="3" readonly onclick="this.select()">' . esc_textarea($code) . '</textarea></p><p>It works once, for 30 minutes. Whoever has it can manage this website, so do not share it.</p>';
         echo '<form method="post">'; wp_nonce_field('kitepanel');
         echo '<p><button class="button button-primary" name="kitepanel_do" value="code">' . (empty($o['key']) ? 'Create connection code' : 'Connect to another panel') . '</button> ';

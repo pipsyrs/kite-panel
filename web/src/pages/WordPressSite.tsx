@@ -8,12 +8,13 @@ import { useT } from '../lib/i18n'
 import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import type { Job, Site } from '../lib/types'
 import type { WPInfo, WPItem, WPKind, WPOp } from '../lib/wordpress'
+import { SiteStatus } from './Websites'
 import { DataTable } from '../components/datatable'
 import { JobProgress, useOpenJobs } from '../components/jobs'
 import { AdminCredentials, type AdminLogin } from '../components/siteinstall'
 import { useWPLogin } from '../components/wordpress/common'
 import { AddExtension, ItemsTable, UpdatesBanner } from '../components/wordpress/items'
-import { Alert, Breadcrumbs, Button, buttonClass, Card, Loading, Tabs, useConfirm, useToast } from '../components/ui'
+import { Alert, Breadcrumbs, Button, buttonClass, Card, Loading, Tabs, useConfirm, useToast, PageHeader } from '../components/ui'
 
 type Tab = 'plugins' | 'themes' | 'admins'
 
@@ -90,26 +91,25 @@ export default function WordPressSite() {
 
   return (
     <>
-      <Breadcrumbs items={[{ label: 'WP Toolkit', to: '/wordpress' }, { label: s.domain }]} />
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="truncate text-[22px] font-semibold tracking-tight">{s.domain}</h1>
-          <p className="mt-1 text-muted">
-            {i ? `WordPress ${i.version} · PHP ${s.php_version}${i.title ? ` · ${i.title}` : ''}` : `PHP ${s.php_version}`}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to={`/websites/${id}`} className={buttonClass('secondary')}>
-            <Globe className="size-4" aria-hidden /> {t('Website settings')}
-          </Link>
-          <Button variant="secondary" loading={checking} disabled={busy} icon={<RefreshCw className="size-4" />} onClick={check}>
-            {t('Check for updates')}
-          </Button>
-          <Button loading={signIn.busy(id)} disabled={!s.enabled || !!i?.broken} icon={<LogIn className="size-4" />} onClick={() => signIn.login(id)}>
-            {t('Log in')}
-          </Button>
-        </div>
-      </div>
+      <Breadcrumbs items={[{ label: 'WordPress', to: '/wordpress' }, { label: s.domain }]} />
+      <PageHeader
+        title={s.domain}
+        badge={<SiteStatus site={s} />}
+        description={i ? `WordPress ${i.version} · PHP ${s.php_version}${i.title ? ` · ${i.title}` : ''}` : `PHP ${s.php_version}`}
+        actions={
+          <>
+            <Link to={`/wordpress/${id}/settings`} className={buttonClass('secondary')}>
+              <Globe className="size-4" aria-hidden /> {t('Website settings')}
+            </Link>
+            <Button variant="secondary" loading={checking} disabled={busy} icon={<RefreshCw className="size-4" />} onClick={check}>
+              {t('Check for updates')}
+            </Button>
+            <Button loading={signIn.busy(id)} disabled={!s.enabled || !!i?.broken} icon={<LogIn className="size-4" />} onClick={() => signIn.login(id)}>
+              {t('Log in')}
+            </Button>
+          </>
+        }
+      />
       {wp.error && !i && <Alert>{wp.error}</Alert>}
       {!i && !wp.error && <Loading />}
       {i && (

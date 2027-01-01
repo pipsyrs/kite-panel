@@ -11,6 +11,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
+import { Search } from 'lucide-react'
 import { tn, tt, useT } from '../lib/i18n'
 import { cx } from './ui-core'
 
@@ -25,14 +26,15 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
   const id = useId()
   const t = useT()
   const ids = [error && `${id}-e`, hint && `${id}-h`].filter(Boolean).join(' ')
-  // Tie the messages to the control so screen readers announce them with the field.
-  const field =
-    isValidElement<{ 'aria-invalid'?: boolean; 'aria-describedby'?: string }>(children) && ids
-      ? cloneElement(children, { 'aria-invalid': error ? true : undefined, 'aria-describedby': ids })
-      : children
+  const child = isValidElement<{ id?: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string }>(children) ? children : null
+  const controlId = htmlFor ?? child?.props.id ?? id
+  // Tie the label and the messages to the control so screen readers announce them with the field.
+  const field = child
+    ? cloneElement(child, { ...(htmlFor ? {} : { id: controlId }), ...(ids ? { 'aria-invalid': error ? true : undefined, 'aria-describedby': ids } : {}) })
+    : children
   return (
     <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className="block text-[13px] font-medium">
+      <label htmlFor={controlId} className="block text-[13px] font-medium">
         {label}
       </label>
       {field}
@@ -53,7 +55,7 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
 const widthOf = (c?: string) => (c && /(^|\s)(w-|min-w-|flex-1)/.test(c) ? '' : 'w-full')
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...rest} className={cx(control, widthOf(className), 'h-9', className)} />
+  return <input {...rest} className={cx(control, widthOf(className), 'h-9', rest.type === 'file' && 'py-1.5', className)} />
 }
 
 export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -153,7 +155,7 @@ export function CodeArea({
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select {...rest} className={cx(control, widthOf(className), 'h-9 pr-8', className)}>
+    <select {...rest} className={cx(control, widthOf(className), 'h-9 pr-2', className)}>
       {children}
     </select>
   )
@@ -188,9 +190,56 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
   )
 }
 
+/** Text filter with a magnifier. */
+export function SearchInput({ value, onChange, label, className = 'w-full sm:w-64', ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { value: string; onChange: (v: string) => void; label: string }) {
+  return (
+    <div className={cx('relative', className)}>
+      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
+      <Input {...rest} type="search" aria-label={label} placeholder={label} className="pl-9" value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  )
+}
+
+/** One choice out of a few, as cards with an icon and a hint. */
+export function ChoiceCards<T extends string>({ label, value, onChange, options, className }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; label: string; hint: string; icon: (on: boolean) => ReactNode; disabled?: boolean }[]; className?: string }) {
+  const id = useId()
+  return (
+    <div>
+      <div className="mb-1.5 text-[13px] font-medium" id={id}>
+        {label}
+      </div>
+      <div role="radiogroup" aria-labelledby={id} className={cx('grid gap-2', className)}>
+        {options.map((o) => {
+          const on = value === o.value
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={o.disabled && !on}
+              onClick={() => onChange(o.value)}
+              className={cx(
+                'flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60',
+                on ? 'border-primary bg-primary-soft' : 'border-border enabled:hover:bg-surface-2',
+              )}
+            >
+              {o.icon(on)}
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium">{o.label}</span>
+                <span className="block truncate text-xs text-muted">{o.hint}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string }) {
   return (
-    <div role="radiogroup" aria-label={tt(label)} className="inline-flex rounded-lg border border-border bg-surface-2 p-0.5">
+    <div role="radiogroup" aria-label={tt(label)} className="kp-noscrollbar inline-flex max-w-full overflow-x-auto rounded-lg border border-border bg-surface-2 p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
@@ -199,7 +248,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cx(
-            'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium whitespace-nowrap transition-colors sm:px-3',
+            'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium whitespace-nowrap transition-colors sm:px-3',
             value === o.value ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg',
           )}
         >

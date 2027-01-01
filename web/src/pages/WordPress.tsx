@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { ArchiveRestore, ArrowUpCircle, ChartLine, Copy, HardDriveDownload, Layers, LogIn, Newspaper, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react'
+import { ArchiveRestore, ArrowUpCircle, ChartLine, Copy, FolderOpen, Globe, HardDriveDownload, Layers, LogIn, Newspaper, Plus, RefreshCw, Settings2, Trash2, X } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { includeAll } from '../lib/backup'
@@ -15,6 +15,7 @@ import { useBackupLock } from '../components/backuplock'
 import { DataTable } from '../components/datatable'
 import { JobProgress, useOpenJobs } from '../components/jobs'
 import { AddSite } from '../components/sitecreate'
+import { DeleteSiteModal } from '../components/sitedelete'
 import { useWPLogin } from '../components/wordpress/common'
 import { UpdateCell } from '../components/wordpress/items'
 import { CopyModal } from '../components/wordpress/copy'
@@ -22,14 +23,14 @@ import { RemoteSites } from '../components/wordpress/remotes'
 import { SiteBackups } from '../components/wordpress/restore'
 import { InstallSet, SetsModal } from '../components/wordpress/sets'
 import { StatsModal } from '../components/wordpress/stats'
-import { ActionMenu, Alert, Button, Card, EmptyState, IconButton, Input, Loading, PageHeader, Tabs, useConfirm, useToast } from '../components/ui'
+import { ActionMenu, Alert, Button, Card, EmptyState, IconButton, Loading, PageHeader, Tabs, useConfirm, useToast, SearchInput } from '../components/ui'
 import { SiteStatus, SSLBadge, TrafficCell, type Traffic } from './Websites'
 
-type Dialog = { kind: 'add' | 'sets' | 'stats' } | { kind: 'copy'; from?: string } | { kind: 'install'; sites: WPRow[] } | { kind: 'restore'; site: WPRow }
+type Dialog = { kind: 'add' | 'sets' | 'stats' } | { kind: 'copy'; from?: string } | { kind: 'install'; sites: WPRow[] } | { kind: 'restore' | 'delete'; site: WPRow }
 
 export default function WordPress() {
   const { panelName } = useBranding()
-  useDocumentTitle('WP Toolkit', panelName)
+  useDocumentTitle('WordPress', panelName)
   const { can } = useAuth()
   const [params, setParams] = useSearchParams()
   const remote = params.get('tab') === 'remote' && can('sites.create')
@@ -55,6 +56,9 @@ function TabBar({ remote, onChange }: { remote: boolean; onChange: (remote: bool
   )
 }
 
+// Without a WordPress there is nothing to manage but the website itself.
+const pageOf = (s: WPRow) => `/wordpress/${s.id}${s.missing ? '/settings' : ''}`
+
 function LocalSites({ tabs }: { tabs: ReactNode }) {
   const t = useT()
   const { can } = useAuth()
@@ -77,11 +81,12 @@ function LocalSites({ tabs }: { tabs: ReactNode }) {
   useLive(reload, { every: 30_000 })
   useLive(traffic.reload, { enabled: !!list.data?.sites.length, every: 60_000 })
   useRealtimeEvent(useCallback((e: RtEvent) => e.type === 'job.done' && (e.data as Job).site_id && reload(), [reload]))
-  usePollWhile(!!list.data?.sites.some((s) => s.checking), reload, 2500)
+  usePollWhile(!!list.data?.sites.some((s) => s.checking || s.status === 'pending' || s.status === 'deleting'), reload, 2500)
 
   const all = useMemo(() => list.data?.sites ?? [], [list.data])
   const rows = useMemo(() => all.filter((s) => !q || s.domain.includes(q.toLowerCase()) || s.title?.toLowerCase().includes(q.toLowerCase())), [all, q])
-  const chosen = rows.filter((s) => picked.includes(s.id))
+  const ready = useMemo(() => all.filter((s) => !s.missing), [all])
+  const chosen = rows.filter((s) => !s.missing && picked.includes(s.id))
 
   if (!list.data) return <>{tabs}{list.error ? <Alert>{list.error}</Alert> : <Loading />}</>
 
@@ -131,14 +136,14 @@ function LocalSites({ tabs }: { tabs: ReactNode }) {
   return (
     <>
       <PageHeader
-        title="WP Toolkit"
+        title="WordPress"
         description={t('Updates, plugins, themes and sign-in for your WordPress websites.')}
         actions={
           <>
-            <Button variant="secondary" icon={<ChartLine className="size-4" />} disabled={!all.length} onClick={() => setDialog({ kind: 'stats' })}>
+            <Button variant="secondary" icon={<ChartLine className="size-4" />} disabled={!ready.length} onClick={() => setDialog({ kind: 'stats' })}>
               {t('Statistics')}
             </Button>
-            <Button variant="secondary" icon={<Copy className="size-4" />} disabled={all.length < 2} title={all.length < 2 ? t('Needs two WordPress websites') : undefined} onClick={() => setDialog({ kind: 'copy' })}>
+            <Button variant="secondary" icon={<Copy className="size-4" />} disabled={ready.length < 2} title={ready.length < 2 ? t('Needs two WordPress websites') : undefined} onClick={() => setDialog({ kind: 'copy' })}>
               {t('Data copy')}
             </Button>
             <Button variant="secondary" icon={<Layers className="size-4" />} onClick={() => setDialog({ kind: 'sets' })}>
@@ -155,10 +160,7 @@ function LocalSites({ tabs }: { tabs: ReactNode }) {
       {tabs}
       {all.length > 0 && (
         <div className="mb-4 flex min-h-9 flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-            <Input aria-label={t('Search websites')} className="pl-9" placeholder={t('Search websites')} value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
+          <SearchInput label={t('Search websites')} className="w-full sm:w-72" value={q} onChange={setQ} />
           {chosen.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('With the selected websites')}>
               <span className="text-[13px] text-muted tabular-nums">{t('{n} selected', { n: chosen.length })}</span>
@@ -182,7 +184,7 @@ function LocalSites({ tabs }: { tabs: ReactNode }) {
             </div>
           ) : (
             <>
-              <Button size="sm" variant="ghost" onClick={() => setPicked(rows.map((s) => s.id))}>
+              <Button size="sm" variant="ghost" onClick={() => setPicked(rows.filter((s) => !s.missing).map((s) => s.id))}>
                 {t('Select all')}
               </Button>
               <Button size="sm" variant="ghost" icon={<RefreshCw className="size-4" />} disabled={all.some((s) => s.checking)} onClick={() => check([])}>
@@ -203,7 +205,7 @@ function LocalSites({ tabs }: { tabs: ReactNode }) {
           <DataTable
             rows={rows}
             rowKey={(s) => s.id}
-            onRowClick={(s) => navigate(`/wordpress/${s.id}`)}
+            onRowClick={(s) => navigate(pageOf(s))}
             columns={[
               {
                 key: 'domain',
@@ -211,9 +213,9 @@ function LocalSites({ tabs }: { tabs: ReactNode }) {
                 primary: true,
                 cell: (s) => (
                   <div className="flex items-center gap-3">
-                    <input type="checkbox" className="size-4 shrink-0 accent-[var(--kp-primary)]" aria-label={t('Select {name}', { name: s.domain })} checked={picked.includes(s.id)} onChange={(e) => toggle(s.id, e.target.checked)} />
+                    <input type="checkbox" className="size-4 shrink-0 accent-[var(--kp-primary)]" aria-label={t('Select {name}', { name: s.domain })} disabled={s.missing} checked={!s.missing && picked.includes(s.id)} onChange={(e) => toggle(s.id, e.target.checked)} />
                     <div className="min-w-0">
-                      <Link to={`/wordpress/${s.id}`} className="font-medium hover:text-primary-text">
+                      <Link to={pageOf(s)} className="font-medium hover:text-primary-text">
                         {s.domain}
                       </Link>
                       {s.title && <div className="max-w-56 truncate text-xs font-normal text-subtle">{s.title}</div>}
@@ -224,7 +226,7 @@ function LocalSites({ tabs }: { tabs: ReactNode }) {
               {
                 key: 'version',
                 header: 'Version',
-                cell: (s) => (
+                cell: (s) => s.missing ? <span className="text-subtle">{t(s.status === 'pending' ? 'Being set up' : 'No WordPress found')}</span> : (
                   <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
                     <span>
                       {s.version}
@@ -243,19 +245,22 @@ function LocalSites({ tabs }: { tabs: ReactNode }) {
                 align: 'right',
                 cell: (s) => (
                   <div className="inline-flex items-center gap-1">
-                    <Button size="sm" variant="secondary" loading={wp.busy(s.id)} disabled={!s.enabled || !!s.broken} icon={<LogIn className="size-4" />} onClick={() => wp.login(s.id)}>
+                    <Button size="sm" variant="secondary" loading={wp.busy(s.id)} disabled={!s.enabled || !!s.broken || s.missing} icon={<LogIn className="size-4" />} onClick={() => wp.login(s.id)}>
                       {t('Log in')}
                     </Button>
                     <ActionMenu
                       label={t('Actions for {name}', { name: s.domain })}
                       items={[
-                        { label: t('Manage'), icon: <Settings2 />, onClick: () => navigate(`/wordpress/${s.id}`) },
+                        { label: t('Manage'), icon: <Settings2 />, onClick: () => navigate(`/wordpress/${s.id}`), hidden: s.missing },
+                        { label: t('Website settings'), icon: <Globe />, onClick: () => navigate(`/wordpress/${s.id}/settings`) },
+                        { label: t('Files'), icon: <FolderOpen />, onClick: () => navigate(`/files?site=${s.id}`), hidden: !can('files') },
                         { label: t('Update everything'), icon: <ArrowUpCircle />, onClick: () => update([s]), hidden: !s.updates, loading: working(s.id) },
-                        { label: t('Install a WP Set'), icon: <Layers />, onClick: () => setDialog({ kind: 'install', sites: [s] }), loading: working(s.id) },
-                        { label: t('Copy data from here'), icon: <Copy />, onClick: () => setDialog({ kind: 'copy', from: s.id }), hidden: all.length < 2 },
-                        { label: t('Back up'), icon: <HardDriveDownload />, onClick: () => backup([s]), hidden: !can('backups.manage') },
+                        { label: t('Install a WP Set'), icon: <Layers />, onClick: () => setDialog({ kind: 'install', sites: [s] }), hidden: s.missing, loading: working(s.id) },
+                        { label: t('Copy data from here'), icon: <Copy />, onClick: () => setDialog({ kind: 'copy', from: s.id }), hidden: s.missing || ready.length < 2 },
+                        { label: t('Back up'), icon: <HardDriveDownload />, onClick: () => backup([s]), hidden: s.missing || !can('backups.manage') },
                         { label: t('Restore'), icon: <ArchiveRestore />, onClick: () => setDialog({ kind: 'restore', site: s }), hidden: !can('backups.manage') },
-                        { label: t('Check for updates'), icon: <RefreshCw />, onClick: () => check([s.id]), loading: s.checking },
+                        { label: t('Check for updates'), icon: <RefreshCw />, onClick: () => check([s.id]), hidden: s.missing, loading: s.checking },
+                        { label: t('Delete'), icon: <Trash2 />, onClick: () => setDialog({ kind: 'delete', site: s }), danger: true, hidden: !can('sites.create') || s.status === 'deleting' },
                       ]}
                     />
                   </div>
@@ -268,9 +273,19 @@ function LocalSites({ tabs }: { tabs: ReactNode }) {
       <AddSite open={dialog?.kind === 'add'} wordpress server={server.data ?? undefined} onClose={close} onCreated={reload} onDone={reload} />
       {dialog?.kind === 'sets' && <SetsModal onClose={close} />}
       {dialog?.kind === 'stats' && <StatsModal onClose={close} />}
-      {dialog?.kind === 'copy' && <CopyModal sites={all} from={dialog.from} onClose={close} onStarted={(j) => started([j])} />}
+      {dialog?.kind === 'copy' && <CopyModal sites={ready} from={dialog.from} onClose={close} onStarted={(j) => started([j])} />}
       {dialog?.kind === 'install' && <InstallSet sites={dialog.sites} onClose={close} onStarted={started} />}
       {dialog?.kind === 'restore' && <SiteBackups site={dialog.site} onClose={close} />}
+      {dialog?.kind === 'delete' && (
+        <DeleteSiteModal
+          site={dialog.site}
+          onClose={close}
+          onDeleted={() => {
+            close()
+            reload()
+          }}
+        />
+      )}
       <JobProgress jobId={jobId} onClose={() => setJobId(null)} />
     </>
   )

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kitepanel/kitepanel/internal/auth"
+	"github.com/kitepanel/kitepanel/internal/hub"
 	"github.com/kitepanel/kitepanel/internal/notify"
 	"github.com/kitepanel/kitepanel/internal/protocol"
 	"github.com/kitepanel/kitepanel/internal/store"
@@ -213,6 +214,7 @@ func (s *Server) resolveAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "alert.resolved", id)
+	s.hub.Broadcast(hub.Event{Type: "alert", AdminOnly: true})
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 

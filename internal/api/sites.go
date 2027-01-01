@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -253,6 +254,28 @@ func (s *Server) checkSite(ctx context.Context, x *store.Site) (int, error) {
 	return 0, nil
 }
 
+// checkProxyTarget keeps a user of single websites from publishing what is not theirs: the panel
+// (its IP allow-list would see this server) or another website's app, past its password and WAF.
+func (s *Server) checkProxyTarget(ctx context.Context, x *store.Site) (int, error) {
+	if x.Type != "proxy" {
+		return 0, nil
+	}
+	u, err := url.Parse(x.ProxyURL)
+	if err != nil {
+		return 422, errors.New("invalid proxy target")
+	}
+	port, _ := strconv.Atoi(u.Port())
+	taken, err := s.store.PortTaken(ctx, port, x.ID)
+	if err != nil {
+		return 500, err
+	}
+	sv, _ := s.local(ctx)
+	if port == s.panelPort() || taken != "" || port < 1024 || sv != nil && slices.ContainsFunc(sv.Apps, func(a store.InstalledApp) bool { return a.Port == port }) {
+		return 403, errors.New("port " + strconv.Itoa(port) + " belongs to another service of this server: ask an administrator to set this target")
+	}
+	return 0, nil
+}
+
 var runtimeName = map[string]string{"node": "Node.js", "python": "Python", "go": "Go"}
 
 // panelPort is the TCP port KitePanel listens on.
@@ -430,7 +453,7 @@ func (s *Server) updateSite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, errComposeGone)
 		return
 	}
-	runtimeBefore := s.runtimesFor(x)
+	runtimeBefore, proxyBefore := s.runtimesFor(x), x.ProxyURL
 	x.Aliases, x.Type, x.Preset, x.PHPVersion, x.ProxyURL = in.Aliases, in.Type, in.Preset, in.PHPVersion, in.ProxyURL
 	x.SSL, x.ForceHTTPS, x.Enabled, x.UploadMB, x.Note = in.SSL, in.ForceHTTPS, in.Enabled, in.UploadMB, strings.TrimSpace(in.Note)
 	x.RuntimeVersion, x.AppPort, x.AppCommand, x.AppBuild, x.Env = in.RuntimeVersion, in.AppPort, in.AppCommand, in.AppBuild, in.Env
@@ -454,7 +477,11 @@ func (s *Server) updateSite(w http.ResponseWriter, r *http.Request) {
 		x.DockerAccess = *in.DockerAccess
 		dockerChanged = true
 	}
-	if code, err := s.checkSite(r.Context(), x); err != nil {
+	code, err := s.checkSite(r.Context(), x)
+	if err == nil && x.ProxyURL != proxyBefore && !userCanCreateSites(r) {
+		code, err = s.checkProxyTarget(r.Context(), x)
+	}
+	if err != nil {
 		if code == 500 {
 			internalErr(w, r, err)
 		} else {

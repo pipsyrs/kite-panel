@@ -13,7 +13,7 @@ import { JobProgress, useOpenJobs } from '../components/jobs'
 import { useWPLogin } from '../components/wordpress/common'
 import { AddExtension, ItemsTable, UpdatesBanner } from '../components/wordpress/items'
 import { useDisconnect, useRemoteUpdate } from '../components/wordpress/remotes'
-import { Alert, Breadcrumbs, Button, buttonClass, Card, Loading, Tabs, useConfirm, useToast } from '../components/ui'
+import { Alert, Breadcrumbs, Button, buttonClass, Card, Loading, Tabs, useConfirm, useToast, PageHeader } from '../components/ui'
 
 type Tab = 'plugins' | 'themes' | 'admins'
 
@@ -82,27 +82,27 @@ export default function WordPressRemote() {
 
   return (
     <>
-      <Breadcrumbs items={[{ label: 'WP Toolkit', to: '/wordpress' }, { label: t('Other servers'), to: '/wordpress?tab=remote' }, { label: s.name }]} />
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="truncate text-[22px] font-semibold tracking-tight">{s.name}</h1>
-          <p className="mt-1 text-muted">{i ? `WordPress ${i.version} · PHP ${s.php_version ?? '-'}${i.title ? ` · ${i.title}` : ''}` : t('Not checked yet')}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <a href={s.url} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
-            <ExternalLink className="size-4" aria-hidden /> {t('Open website')}
-          </a>
-          <Button variant="secondary" icon={<Unplug className="size-4" />} disabled={busy} onClick={async () => (await disconnect(s)) && navigate('/wordpress?tab=remote')}>
-            {t('Disconnect')}
-          </Button>
-          <Button variant="secondary" loading={checking || s.checking} disabled={busy} icon={<RefreshCw className="size-4" />} onClick={check}>
-            {t('Check for updates')}
-          </Button>
-          <Button loading={signIn.busy(id)} icon={<LogIn className="size-4" />} onClick={() => signIn.login(id)}>
-            {t('Log in')}
-          </Button>
-        </div>
-      </div>
+      <Breadcrumbs items={[{ label: 'WordPress', to: '/wordpress' }, { label: t('Other servers'), to: '/wordpress?tab=remote' }, { label: s.name }]} />
+      <PageHeader
+        title={s.name}
+        description={i ? `WordPress ${i.version} · PHP ${s.php_version ?? '-'}${i.title ? ` · ${i.title}` : ''}` : t('Not checked yet')}
+        actions={
+          <>
+            <a href={s.url} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
+              <ExternalLink className="size-4" aria-hidden /> {t('Open website')}
+            </a>
+            <Button variant="secondary" icon={<Unplug className="size-4" />} disabled={busy} onClick={async () => (await disconnect(s)) && navigate('/wordpress?tab=remote')}>
+              {t('Disconnect')}
+            </Button>
+            <Button variant="secondary" loading={checking || s.checking} disabled={busy} icon={<RefreshCw className="size-4" />} onClick={check}>
+              {t('Check for updates')}
+            </Button>
+            <Button loading={signIn.busy(id)} icon={<LogIn className="size-4" />} onClick={() => signIn.login(id)}>
+              {t('Log in')}
+            </Button>
+          </>
+        }
+      />
       <div className="space-y-5">
         {s.error && (
           <Alert>

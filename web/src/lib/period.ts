@@ -41,3 +41,11 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
   out.splice(to, 0, ...out.splice(from, 1))
   return out
 }
+
+/** What a chart can look back on, in hours. */
+export const timeRanges = [
+  { value: '1', label: '1h' },
+  { value: '24', label: '24h' },
+  { value: '168', label: '7d' },
+  { value: '720', label: '30d' },
+]

@@ -74,6 +74,7 @@ export default function App() {
                   <Route path="websites/:id" element={<SiteDetail />} />
                   <Route path="wordpress" element={<RequirePerm perm="sites.manage"><WordPress /></RequirePerm>} />
                   <Route path="wordpress/:id" element={<RequirePerm perm="sites.manage"><WordPressSite /></RequirePerm>} />
+                  <Route path="wordpress/:id/settings" element={<RequirePerm perm="sites.manage"><SiteDetail /></RequirePerm>} />
                   <Route path="wordpress/remote/:id" element={<RequirePerm perm="sites.create"><WordPressRemote /></RequirePerm>} />
                   <Route path="databases" element={<Databases />} />
                   <Route path="ftp" element={<Ftp />} />

@@ -23,6 +23,39 @@ type siteBundle struct {
 	WAF       *wafSiteSettings `json:"waf,omitempty"`
 	Schedules []map[string]any `json:"schedules,omitempty"` // backup schedules
 	Access    []string         `json:"access,omitempty"`    // users given access to it
+	Seal      string           `json:"seal,omitempty"`      // proves that this panel wrote the row's rootFields
+}
+
+// rootFields are the settings of a website that reach beyond its own user: nginx reads its config
+// as root, and the docker group is as good as root.
+var rootFields = []string{"nginx_conf", "nginx_snippet", "docker_access"}
+
+// rootPart is what the seal covers: the website and its rootFields.
+func rootPart(row map[string]any) string {
+	part := []string{fmt.Sprint(row["id"]), fmt.Sprint(row["domain"])}
+	for _, k := range rootFields {
+		part = append(part, fmt.Sprint(row[k]))
+	}
+	b, _ := json.Marshal(part)
+	return string(b)
+}
+
+// dropForeignRoot removes the rootFields of a website backup that this panel did not make: the file
+// may come from anyone. It reports whether there were any.
+func (s *Server) dropForeignRoot(b *siteBundle) bool {
+	if plain, err := s.sealer.Open(b.Seal); err == nil && plain == rootPart(b.Site) {
+		return false
+	}
+	found := false
+	for _, k := range rootFields {
+		switch fmt.Sprint(b.Site[k]) {
+		case "", "0", "false", "<nil>":
+		default:
+			found = true
+		}
+		delete(b.Site, k)
+	}
+	return found
 }
 
 // moveTo makes the rows belong to another website.
@@ -83,6 +116,9 @@ func (s *Server) panelRows(ctx context.Context, j *spec.FullBackupJob, siteIDs, 
 			b := siteBundle{Site: rows[id], Crons: cronsBy[id], FTP: ftpBy[id], Schedules: schedulesFor(scheds, "site", id), Access: access[id]}
 			if ws, ok := waf[id]; ok {
 				b.WAF = &ws
+			}
+			if b.Site != nil {
+				b.Seal = s.sealer.Seal(rootPart(b.Site))
 			}
 			j.Sites[i].Record, _ = json.Marshal(b)
 		}
@@ -166,6 +202,9 @@ func (s *Server) fullRestoreDone(ctx context.Context, data json.RawMessage) erro
 				cronChanged = true
 			}
 			continue
+		}
+		if out.Domain != "" && s.dropForeignRoot(&b) {
+			s.noteRootDropped(ctx, x.Domain)
 		}
 		var then map[string]any
 		if out.Domain != "" && !out.Cert {

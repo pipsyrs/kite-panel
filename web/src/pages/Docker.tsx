@@ -1,15 +1,14 @@
-import { useCallback, useState } from 'react'
+import { useTasks } from '../components/jobs'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Box, Eraser, RefreshCw, ScrollText, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useBranding } from '../lib/branding'
 import { useApi, useDocumentTitle } from '../lib/hooks'
 import { jobDone, useLive } from '../lib/live'
-import { useRealtimeEvent, type RtEvent } from '../lib/realtime'
 import { bytes, ago } from '../lib/format'
 import type { Job } from '../lib/types'
-import { useOpenJobs } from '../components/jobs'
-import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmModal, EmptyState, IconButton, LiveStamp, Loading, Modal, PageHeader, Tabs, cx, useToast } from '../components/ui'
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmModal, EmptyState, IconButton, LiveStamp, Loading, Modal, PageHeader, Tabs, cx, useToast, LogBox } from '../components/ui'
 import { DataTable, type Column } from '../components/datatable'
 import { tt, useT } from '../lib/i18n'
 
@@ -67,31 +66,16 @@ type Tab = 'containers' | 'compose' | 'images' | 'volumes' | 'networks'
 
 const stateTone = (s: string) => (s === 'running' ? 'ok' : s === 'paused' || s === 'restarting' ? 'warn' : s === 'dead' ? 'danger' : 'neutral')
 
-/** Tracks queued jobs and reloads when they finish. */
+/** Docker tasks: a toast when they start and end. */
 function useJobs(onDone: () => void) {
   const t = useT()
   const toast = useToast()
-  const [ids] = useState(() => new Set<string>())
-  useRealtimeEvent(
-    useCallback(
-      (e: RtEvent) => {
-        if (e.type !== 'job.done') return
-        const j = e.data as Job
-        if (!ids.delete(j.id)) return
-        toast(j.status === 'success' ? 'ok' : 'danger', j.status === 'success' ? t('Done') : j.error || t('The job failed. See Activity.'))
-        onDone()
-      },
-      [ids, onDone, toast],
-    ),
-  )
-  const jobs = useOpenJobs()
+  const { start, running } = useTasks(onDone, { done: t('Done'), failed: t('The job failed. See Activity.') })
   const queue = async (url: string, body: object = {}) => {
-    const j = await api.post<Job>(url, body)
-    ids.add(j.id)
-    jobs.track(j)
-    toast('ok', t('Started. Follow the output in Activity.'))
+    await start(api.post<Job>(url, body))
+    toast('ok', t('Started. Follow it in Activity.'))
   }
-  return { queue, running: jobs.running }
+  return { queue, running }
 }
 
 function useAction(reload: () => void) {
@@ -130,9 +114,9 @@ function LogsModal({ id, onClose }: { id: string; onClose: () => void }) {
       }
     >
       {res.error && <Alert>{res.error}</Alert>}
-      <pre className="h-[60vh] overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-term-fg">
+      <LogBox wrap className="h-[60vh]">
         {res.data?.output || tt(res.loading ? 'Loading…' : 'No output.')}
-      </pre>
+      </LogBox>
     </Modal>
   )
 }

@@ -3,7 +3,7 @@ import { Download, Plus, Trash2, Upload } from 'lucide-react'
 import { useT } from '../../lib/i18n'
 import { mergeEntries, parseEntries } from '../../lib/waf'
 import { DataTable, Pager, downloadCSV, type Column } from '../datatable'
-import { Button, Card, CardHeader, Field, IconButton, Input, Modal, Segmented, Textarea, useConfirm, useToast } from '../ui'
+import { Button, Card, CardHeader, Field, IconButton, Input, Modal, Segmented, Textarea, useConfirm, useToast, SearchInput } from '../ui'
 import type { TabProps } from './common'
 
 type Kind = 'black' | 'white'
@@ -153,7 +153,7 @@ function List({
       </form>
       {values.length > 10 && (
         <div className="border-b border-border p-4">
-          <Input type="search" aria-label={t('Search')} placeholder={t('Search')} className="sm:w-64" value={q} onChange={(e) => setQ(e.target.value)} />
+          <SearchInput label={t('Search')} value={q} onChange={setQ} />
         </div>
       )}
       <DataTable rows={found.slice((at - 1) * perPage, at * perPage)} columns={cols} rowKey={(v) => v} dense empty={t('This list is empty.')} />

@@ -10,7 +10,7 @@ import (
 
 // The connector is the plugin that lets the panel manage a WordPress on another server.
 const (
-	ConnectorVersion = "1.0.0" // raise it with every change of the plugin or the shared PHP
+	ConnectorVersion = "1.0.1" // raise it with every change of the plugin or the shared PHP
 	ConnectorFile    = "kitepanel-connector/kitepanel-connector.php"
 )
 

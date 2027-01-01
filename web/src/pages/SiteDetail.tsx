@@ -1,6 +1,8 @@
+import { timeRanges } from '../lib/period'
+import { usesGit, isWordPress } from '../lib/siteoptions'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { Copy, ExternalLink, FolderOpen, Hammer, Lock, Play, RefreshCw, RotateCw, Square, SquareTerminal, Trash2 } from 'lucide-react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Copy, ExternalLink, FolderOpen, Hammer, Lock, Play, RefreshCw, RotateCw, Square, SquareTerminal, Trash2, Newspaper } from 'lucide-react'
 import { LineChart } from '../components/charts'
 import { Ranked, StatTile, type Count } from '../components/stats'
 import { api, errorMessage } from '../lib/api'
@@ -14,7 +16,7 @@ import type { AppStatus, Job, Server, Site } from '../lib/types'
 import { canChooseWeb, formToBody, isAppType, runsApp, SiteFields, siteToForm, webServerName, type SiteFormValue } from '../components/siteform'
 import { DeleteSiteModal } from '../components/sitedelete'
 import { JobProgress, JobsTable, useOpenJobs, type OpenJobs } from '../components/jobs'
-import { Alert, Badge, Breadcrumbs, Button, Card, CardHeader, Checkbox, CopyField, cx, Field, IconButton, Input, LiveStamp, Loading, Modal, Segmented, Select, Tabs, useToast } from '../components/ui'
+import { Alert, Badge, Breadcrumbs, Button, Card, CardHeader, Checkbox, CopyField, cx, Field, Input, LiveStamp, Loading, Modal, Segmented, Select, Tabs, useToast, buttonClass, RefreshButton, LogBox, PageHeader } from '../components/ui'
 import { SiteStatus, SSLBadge, siteTypeLabel } from './Websites'
 import { tt, useT } from '../lib/i18n'
 import { TerminalModal } from '../components/terminalview'
@@ -54,10 +56,10 @@ function SettingsTab({ site, server, jobs, onJob }: { site: Site; server?: Serve
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
       <Card className="xl:col-span-2">
-        <CardHeader title={t('Website settings')} description={t('Saving rewrites the Nginx and PHP-FPM configuration; it is validated first and rolled back on error.')} />
+        <CardHeader title={t('Website settings')} description={site.type === 'php' ? t('Saving rewrites the Nginx and PHP-FPM configuration; it is validated first and rolled back on error.') : t('Saving rewrites the Nginx configuration; it is validated first and rolled back on error.')} />
         <fieldset disabled={readOnly} className="space-y-4 p-5">
           {error && <Alert>{error}</Alert>}
-          <SiteFields value={form} onChange={setForm} server={server} isNew={false} siteId={can('files') ? site.id : undefined} />
+          <SiteFields value={form} onChange={setForm} server={server} isNew={false} fixed={isWordPress(site)} siteId={can('files') ? site.id : undefined} />
           {!readOnly && (
             <div className="flex justify-end border-t border-border pt-4">
               <Button loading={busy || jobs.running('site.apply')} onClick={save}>
@@ -75,7 +77,7 @@ function SettingsTab({ site, server, jobs, onJob }: { site: Site; server?: Serve
               <CopyField value={sitePath(site)} />
             </Field>
           )}
-          <Field label={t('Linux user')} hint={site.type === 'compose' ? t('Owns the website files and runs its cron jobs. The containers run under Docker.') : isAppType(site.type) ? t('The app, its build and this website\'s cron jobs run as this user.') : t('PHP and this website\'s cron jobs run as this user.')}>
+          <Field label={t('Linux user')} hint={site.type === 'compose' ? t('Owns the website files and runs its cron jobs. The containers run under Docker.') : isAppType(site.type) ? t('The app, its build and this website\'s cron jobs run as this user.') : site.type === 'php' ? t('PHP and this website\'s cron jobs run as this user.') : t('This website\'s cron jobs run as this user.')}>
             <CopyField value={site.sys_user} />
           </Field>
           <Field label={t('Logs')}>
@@ -313,7 +315,7 @@ function LogsTab({ site }: { site: Site }) {
         {res.error ? (
           <Alert>{res.error}</Alert>
         ) : (
-          <pre className="h-[420px] overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed whitespace-pre text-term-fg">{(!res.stale && res.data?.text) || (res.loading ? t('Loading…') : t('The log is empty.'))}</pre>
+          <LogBox className="h-[420px]">{(!res.stale && res.data?.text) || (res.loading ? t('Loading…') : t('The log is empty.'))}</LogBox>
         )}
       </div>
     </Card>
@@ -425,7 +427,7 @@ function AppTab({ site, jobs, onJob, web = false, children }: { site: Site; jobs
           }
         />
         <div className="p-4">
-          <pre className="h-[360px] overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed whitespace-pre text-term-fg">{log.data?.text || (log.loading ? t('Loading…') : t('No output yet.'))}</pre>
+          <LogBox className="h-[360px]">{log.data?.text || (log.loading ? t('Loading…') : t('No output yet.'))}</LogBox>
         </div>
       </Card>
     </div>
@@ -519,7 +521,7 @@ function ComposeTab({ site, jobs, onJob }: { site: Site; jobs: OpenJobs; onJob: 
           }
         />
         <div className="p-4">
-          <pre className="h-[360px] overflow-auto rounded-lg bg-term p-3 font-mono text-xs leading-relaxed whitespace-pre text-term-fg">{log.data?.text || (log.loading ? t('Loading…') : t('No output yet.'))}</pre>
+          <LogBox className="h-[360px]">{log.data?.text || (log.loading ? t('Loading…') : t('No output yet.'))}</LogBox>
         </div>
       </Card>
     </div>
@@ -535,19 +537,19 @@ function sitePath(site: Site) {
   return root === '.' ? base : `${base}/${root}`
 }
 
-function DangerTab({ site }: { site: Site }) {
+function DangerTab({ site, back }: { site: Site; back: string }) {
   const t = useT()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   return (
     <Card className="border-danger/40">
-      <CardHeader title={t('Delete website')} description={t('Removes the Nginx site and PHP pool. Linked databases can be deleted with it.')} />
+      <CardHeader title={t('Delete website')} description={t(site.type === 'php' ? 'Removes the Nginx site and PHP pool. Linked databases can be deleted with it.' : runsApp(site.type) ? 'Removes the Nginx site and stops its app. Linked databases can be deleted with it.' : 'Removes the Nginx site. Linked databases can be deleted with it.')} />
       <div className="p-5">
         <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={() => setOpen(true)}>
           {t('Delete {domain}', { domain: site.domain })}
         </Button>
       </div>
-      {open && <DeleteSiteModal site={site} onClose={() => setOpen(false)} onDeleted={() => navigate('/websites', { replace: true })} />}
+      {open && <DeleteSiteModal site={site} onClose={() => setOpen(false)} onDeleted={() => navigate(back, { replace: true })} />}
     </Card>
   )
 }
@@ -567,13 +569,6 @@ interface SiteStats {
   approx?: boolean
 }
 
-const ranges = [
-  { value: '1', label: '1h' },
-  { value: '24', label: '24h' },
-  { value: '168', label: '7d' },
-  { value: '720', label: '30d' },
-]
-
 /** Requests, bandwidth and errors from the website's Nginx access log. */
 function MonitoringTab({ site, onSaved }: { site: Site; onSaved: () => void }) {
   const tr = useT()
@@ -589,13 +584,11 @@ function MonitoringTab({ site, onSaved }: { site: Site; onSaved: () => void }) {
     <>
       <DiskCard site={site} onSaved={onSaved} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Segmented label={tr('Time range')} value={hours} onChange={setHours} options={ranges} />
+        <Segmented label={tr('Time range')} value={hours} onChange={setHours} options={timeRanges} />
         <div className="flex items-center gap-3 text-xs text-muted">
           {st?.approx && <span>{tr('Very busy log: totals are approximate.')}</span>}
           {st && <LiveStamp at={updatedAt} />}
-          <IconButton label={tr('Refresh')} onClick={res.reload}>
-            <RefreshCw className={cx('size-4', res.loading && 'animate-spin')} />
-          </IconButton>
+          <RefreshButton loading={res.loading} onClick={res.reload} />
         </div>
       </div>
       {res.error && <Alert>{res.error}</Alert>}
@@ -656,6 +649,7 @@ export default function SiteDetail() {
   const site = useApi<Site>(`/sites/${id}`)
   const server = useApi<Server>('/server')
   // The open tab lives in the URL so a reload or a shared link opens the same tab.
+  const { pathname } = useLocation()
   const [params, setParams] = useSearchParams()
   const setTab = (v: Tab) => setParams(v === 'settings' ? {} : { tab: v }, { replace: true })
   const [jobId, setJobId] = useState<string | null>(null)
@@ -668,6 +662,8 @@ export default function SiteDetail() {
   const [cloning, setCloning] = useState(false)
   useDocumentTitle(site.data?.domain ?? t('Website'), panelName)
   const reload = site.reload
+  // Git is not for every kind of website, but one that was set up stays reachable.
+  const git = useApi<{ repo: string }>(site.data && site.data.type !== 'compose' && !usesGit(site.data) ? `/sites/${id}/git` : null)
   // A finished delete is handled by DeleteSiteModal, which leaves this page.
   useRealtimeEvent(useCallback((e: RtEvent) => e.type === 'job.done' && (e.data as Job).site_id === id && (e.data as Job).action !== 'site.delete' && reload(), [id, reload]))
   usePollWhile(site.data?.status === 'pending', reload)
@@ -676,6 +672,8 @@ export default function SiteDetail() {
   if (site.data?.id !== id && site.loading) return <Loading />
   if (!site.data || site.data.id !== id) return <Alert>{site.error ?? t('Website not found')}</Alert>
   const s = site.data
+  // One found in another kind of website is opened from the WordPress menu too.
+  const wordpress = (isWordPress(s) || pathname.startsWith('/wordpress/')) && can('sites.manage')
   const url = `${s.ssl ? 'https' : 'http'}://${s.domain}`
   const tabs: { value: Tab; label: string }[] = [
     { value: 'settings', label: t('Settings') },
@@ -684,7 +682,7 @@ export default function SiteDetail() {
     ...(hasWeb(s) ? [{ value: 'web' as Tab, label: webServerName(s.web_server) }] : []),
     { value: 'ssl', label: 'SSL' },
     { value: 'extras', label: s.type === 'php' ? t('Access & PHP') : t('Access & redirects') },
-    ...(s.type !== 'compose' ? [{ value: 'git' as Tab, label: 'Git' }] : []),
+    ...(usesGit(s) || git.data?.repo ? [{ value: 'git' as Tab, label: 'Git' }] : []),
     { value: 'errors', label: t('Error pages') },
     ...(can('terminal') ? [{ value: 'nginx' as Tab, label: 'Nginx' }] : []),
     { value: 'logs', label: t('Logs') },
@@ -695,54 +693,39 @@ export default function SiteDetail() {
 
   return (
     <>
-      <Breadcrumbs items={[{ label: t('Websites'), to: '/websites' }, { label: s.domain }]} />
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="truncate text-[22px] font-semibold tracking-tight">{s.domain}</h1>
-            <SiteStatus site={s} />
-          </div>
-          <p className="mt-1 text-muted">
-            {siteTypeLabel(s)}
-            {s.aliases.length > 0 && ` · ${s.aliases.join(', ')}`}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {can('files') && (
-            <Link
-              to={`/files?${new URLSearchParams({ site: s.id })}`}
-              title={t('Open /www/wwwroot/{domain} in Files', { domain: s.domain })}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2"
-            >
-              <FolderOpen className="size-4" aria-hidden /> {t('Files')}
-            </Link>
-          )}
-          {can('terminal') && (
-            <button
-              type="button"
-              onClick={() => setTerm(true)}
-              title={t('Open a shell in /www/wwwroot/{domain}', { domain: s.domain })}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2"
-            >
-              <SquareTerminal className="size-4" aria-hidden /> {t('Terminal')}
-            </button>
-          )}
-          {can('sites.create') && (s.type === 'php' || s.type === 'static') && (
-            <button
-              type="button"
-              onClick={() => setCloning(true)}
-              disabled={s.status === 'pending'}
-              title={t('Copy this website to another domain (staging)')}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2 disabled:opacity-50"
-            >
-              <Copy className="size-4" aria-hidden /> {t('Copy')}
-            </button>
-          )}
-          <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2">
-            {t('Visit')} <ExternalLink className="size-4" aria-hidden />
-          </a>
-        </div>
-      </div>
+      <Breadcrumbs items={wordpress ? [{ label: 'WordPress', to: '/wordpress' }, { label: s.domain, to: `/wordpress/${s.id}` }, { label: t('Website settings') }] : [{ label: t('Websites'), to: '/websites' }, { label: s.domain }]} />
+      <PageHeader
+        title={s.domain}
+        badge={<SiteStatus site={s} />}
+        description={[siteTypeLabel(s), ...s.aliases].join(' · ')}
+        actions={
+          <>
+            {wordpress && (
+              <Link to={`/wordpress/${s.id}`} className={buttonClass('secondary')}>
+                <Newspaper className="size-4" aria-hidden /> {t('Plugins & themes')}
+              </Link>
+            )}
+            {can('files') && (
+              <Link to={`/files?${new URLSearchParams({ site: s.id })}`} title={t('Open /www/wwwroot/{domain} in Files', { domain: s.domain })} className={buttonClass('secondary')}>
+                <FolderOpen className="size-4" aria-hidden /> {t('Files')}
+              </Link>
+            )}
+            {can('terminal') && (
+              <Button variant="secondary" icon={<SquareTerminal className="size-4" aria-hidden />} title={t('Open a shell in /www/wwwroot/{domain}', { domain: s.domain })} onClick={() => setTerm(true)}>
+                {t('Terminal')}
+              </Button>
+            )}
+            {can('sites.create') && (s.type === 'php' || s.type === 'static') && (
+              <Button variant="secondary" icon={<Copy className="size-4" aria-hidden />} disabled={s.status === 'pending'} title={t('Copy this website to another domain (staging)')} onClick={() => setCloning(true)}>
+                {t('Copy')}
+              </Button>
+            )}
+            <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
+              {t('Visit')} <ExternalLink className="size-4" aria-hidden />
+            </a>
+          </>
+        }
+      />
       {s.status === 'error' && (
         <div className="mb-5">
           <Alert>{t('The last change failed and the previous configuration was kept. Open the Activity tab for the log.')}</Alert>
@@ -784,7 +767,7 @@ export default function SiteDetail() {
           <JobsTable siteId={s.id} />
         </Card>
       )}
-      {tab === 'danger' && <DangerTab site={s} />}
+      {tab === 'danger' && <DangerTab site={s} back={wordpress ? '/wordpress' : '/websites'} />}
       <JobProgress jobId={jobId} onClose={() => setJobId(null)} />
       {cloning && <CloneSiteModal site={s} onClose={() => setCloning(false)} />}
       {term && <TerminalModal query={new URLSearchParams({ site: s.id, as: 'site' }).toString()} folder={`/www/wwwroot/${s.domain}`} asRoot={false} onClose={() => setTerm(false)} />}

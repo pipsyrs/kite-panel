@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { AlertTriangle, CheckCircle2, ExternalLink, Package, RefreshCw, Search, Settings2, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ExternalLink, Package, RefreshCw, Settings2, ShieldCheck } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
@@ -11,7 +11,7 @@ import type { Catalog, CatalogApp, Server } from '../lib/types'
 import { JobProgress, useOpenJobs, type OpenJobs } from '../components/jobs'
 import { ManageModal } from '../components/appmanage'
 import { AppLogo } from '../components/applogo'
-import { Alert, Badge, Button, Card, Checkbox, cx, EmptyState, Field, Input, Loading, Modal, PageHeader, Select, useToast } from '../components/ui'
+import { Alert, Badge, Button, Card, Checkbox, cx, EmptyState, Field, Loading, Modal, PageHeader, Select, useToast, SearchInput } from '../components/ui'
 import { tt, useT } from '../lib/i18n'
 
 function InstallModal({
@@ -226,10 +226,7 @@ export default function AppStore() {
       />
       {!live && <Alert tone="warn">{t('The server agent is not connected yet.')}</Alert>}
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-          <Input type="search" aria-label={t('Search apps')} className="pl-9" placeholder={t('Search apps')} value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
+        <SearchInput label={t('Search apps')} className="w-full sm:w-72" value={q} onChange={setQ} />
         <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Filter apps')}>
           {(['all', 'installed'] as const).map((id) => (
             <button

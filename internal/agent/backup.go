@@ -482,9 +482,12 @@ func (e *Executor) restoreNewDatabase(ctx context.Context, b spec.BackupJob, pat
 type loadFunc func(ctx context.Context, r io.Reader, name string) error
 
 // replaceDatabase imports a backup made by KitePanel into an emptied database, so tables made
-// after it do not stay. When the import fails, the contents saved in prev (a dump made here a
-// moment ago) are put back as they were.
+// after it do not stay. When the import fails, the former contents are put back as they were:
+// PostgreSQL keeps them in place, MySQL loads prev (a dump made here a moment ago).
 func (e *Executor) replaceDatabase(ctx context.Context, b spec.BackupJob, r io.Reader, name, prev string, load loadFunc) error {
+	if b.Engine == "postgresql" {
+		return e.replacePostgres(ctx, b, r, name, load)
+	}
 	if err := e.emptyDatabase(ctx, b); err != nil {
 		return err
 	}
@@ -500,7 +503,7 @@ func (e *Executor) replaceDatabase(ctx context.Context, b spec.BackupJob, r io.R
 		return err
 	}
 	defer f.Close()
-	if e.emptyDatabase(cctx, b) != nil || e.importSuperuser(cctx, b, f, prev) != nil {
+	if e.emptyDatabase(cctx, b) != nil || e.importBack(cctx, b.DBName, f, prev) != nil {
 		return errors.New("the import failed and the previous contents could not be put back; see the log above")
 	}
 	return errors.New("the import failed, so the previous contents were put back; see the log above")
@@ -550,36 +553,18 @@ func skipSandboxLine(r io.Reader) io.Reader {
 	return br
 }
 
-// importSuperuser loads a dump as the database superuser; the file name says its type:
-// .sql.gz, .sql or .dump (PostgreSQL custom format). Only for dumps KitePanel made: full
-// server restores and putting contents back. Everything else goes through importOwned.
-func (e *Executor) importSuperuser(ctx context.Context, b spec.BackupJob, r io.Reader, name string) error {
-	if strings.HasSuffix(name, ".gz") {
-		gz, err := gzip.NewReader(r)
-		if err != nil {
-			return errors.New("the backup is not a valid gzip file")
-		}
-		r = gz
+// importBack loads a MySQL dump as the database superuser, which keeps the definers in it. Only to
+// put contents back that were dumped here a moment ago; everything else is loaded as its owner.
+func (e *Executor) importBack(ctx context.Context, db string, dump io.Reader, name string) error {
+	gz, err := gzip.NewReader(dump)
+	if err != nil {
+		return errors.New("the backup is not a valid gzip file")
 	}
-	var c *exec.Cmd
-	switch {
-	case b.Engine == "mysql":
-		c = mysqlImport(ctx, b.DBName, r)
-	case strings.HasSuffix(name, ".dump"):
-		c = exec.CommandContext(ctx, "runuser", "-u", "postgres", "--", "pg_restore", "--clean", "--if-exists", "--no-owner",
-			"--no-privileges", "--role="+b.DBUser, "--single-transaction", "-d", b.DBName)
-	default:
-		// A plain SQL dump: objects it creates belong to the database's own user.
-		c = exec.CommandContext(ctx, "runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-d", b.DBName)
-		r = io.MultiReader(strings.NewReader("SET ROLE \""+b.DBUser+"\";\n"), r)
-	}
-	if c.Stdin == nil {
-		c.Stdin = r
-	}
+	c := mysqlImport(ctx, db, gz)
 	e.Log("$ " + strings.Join(c.Args, " ") + " < " + name)
 	var out bytes.Buffer
 	c.Stdout, c.Stderr = &out, &out
-	err := c.Run()
+	err = c.Run()
 	e.logOutput(out.String())
 	if err != nil {
 		return errors.New("restore failed; see the log above")

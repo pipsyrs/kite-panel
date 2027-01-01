@@ -21,3 +21,32 @@ export function laterStep(a: JobStep | null, b: JobStep | null): JobStep | null 
   if (!a || !b) return a ?? b
   return a.pct > b.pct || (a.pct === b.pct && a.n >= b.n) ? a : b
 }
+
+// App installs name their steps after what the agent runs ("apt_install nginx"): say what that is.
+const ops: Record<string, string> = {
+  apt_key: 'Adding the package source',
+  apt_source: 'Adding the package source',
+  apt_install: 'Installing packages',
+  apt_upgrade: 'Updating packages',
+  apt_remove: 'Removing packages',
+  service: 'Setting up the service',
+  download: 'Downloading',
+  node_dist: 'Downloading',
+  go_dist: 'Downloading',
+  remove_dir: 'Cleaning up',
+  remove_file: 'Cleaning up',
+  exec: 'Finishing the setup',
+  pgadmin: 'Finishing the setup',
+  pureftpd: 'Finishing the setup',
+  mailserver: 'Finishing the setup',
+  roundcube: 'Finishing the setup',
+}
+const targets = ['Website', 'Database', 'Files of', 'Install plugin', 'Install theme', 'Update plugin', 'Update theme', 'Delete plugin', 'Delete theme', 'Activate plugin', 'Activate theme', 'Deactivate plugin']
+
+/** A step's title for people; the agent names them in English, with what they work on at the end. */
+export function stepTitle(s: string, t: (s: string) => string): string {
+  const op = ops[s.split(' ', 1)[0]]
+  if (op) return t(op)
+  const p = targets.find((x) => s.startsWith(x + ' '))
+  return p ? `${t(p)} ${s.slice(p.length + 1)}` : t(s)
+}
