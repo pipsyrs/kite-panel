@@ -9,6 +9,26 @@ and versions follow `MAJOR.MINOR.PATCH`:
 
 The single source of the version number is the `VERSION` file.
 
+## [0.44.2] - 2027-01-01
+
+### Added
+- **Notifications** in the top bar: alerts and finished or failed tasks, the moment they happen. You only see what you have access to. When the live connection is down, the panel asks again every 10 seconds.
+
+### Changed
+- **WP Toolkit** is now called **WordPress**, also in the KitePanel Connector plugin (1.0.1). WordPress websites are listed there only, no longer under **Websites**.
+- The settings of a website show only what fits its type.
+- Terminal output is shown in **Activity** only. Other pages show the progress, and the error when something fails. The panel update window is tidier too.
+
+### Fixed
+- On phones: settings wider than the screen, buttons and filters that were cut off, and an open tab that was out of view. Tables are shown as cards.
+- Cut-off text in dropdowns, an empty "panel was updated" window, and texts about PHP on websites that do not use it.
+- Form labels are linked to their fields, so screen readers read them.
+
+### Security
+- Restoring or importing a database runs with the rights of its own user, no longer with those of the database administrator. A prepared dump could otherwise take over the database server.
+- The backup of a single website that was not made by this panel no longer brings its own Nginx config or Docker access. The panel leaves these out and shows an alert. **This also applies to single-website backups made before 0.44.2**: set these two again after a restore. Full server backups are not affected.
+- A developer can no longer point a reverse proxy website at the panel, another website or a service of the server.
+
 ## [0.44.1] - 2027-01-01
 
 ### Changed
