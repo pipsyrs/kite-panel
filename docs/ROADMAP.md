@@ -104,10 +104,10 @@
 - Freeze for 1.0 (v0.38): webmail apart from phpMyAdmin, safe database updates, key rotation, reproducible releases with an SBOM, upgrade tests, guides
 
 ## Done - v0.43
-- **WP Toolkit** for the WordPress websites on the server: sign-in, updates with a backup first, plugins and themes, sets, data copy, statistics
+- **WordPress** menu for the WordPress websites on the server: sign-in, updates with a backup first, plugins and themes, sets, data copy, statistics
 
 ## Done - v0.44
-- **WP Toolkit** for WordPress on other servers, through a connector plugin
+- **WordPress** menu for websites on other servers, through a connector plugin
 - **Migration from cPanel** over SSH: websites with their files and MySQL databases
 
 ## Planned - v1.0
